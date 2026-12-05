@@ -1,0 +1,39 @@
+flowchart LR
+    subgraph Client ["React Web App (Vite + Three.js)"]
+        UI[Upload / Inspect / Export UI]
+        Viewer[Three.js GLB Viewer<br/>Textured / Clay / Presets]
+    end
+
+    subgraph Backend ["Node.js + Express API"]
+        API[REST API<br/>POST /jobs, GET /jobs/:id]
+        AI[AI Vision Assistant<br/>Gemini / Groq API]
+        Fallback[Auto-Fallback Watcher<br/>Tripo API v2.5]
+    end
+
+    subgraph Data ["Managed Cloud Services"]
+        DB[(MongoDB Atlas<br/>Jobs + Lease State)]
+        Store[(Supabase Storage<br/>Private Bucket)]
+    end
+
+    subgraph Worker ["Google Colab T4 GPU Worker"]
+        CV[CV Pipeline<br/>Pillow + OpenCV + rembg]
+        TSR[TripoSR<br/>PyTorch + CUDA]
+        Mesh[Trimesh QA & Export<br/>GLB / OBJ ZIP / STL]
+    end
+
+    UI -->|1. Upload Image| API
+    API -->|2. Store Source| Store
+    API -->|3. Identify + Est. Size| AI
+    API -->|4. Create QUEUED Job| DB
+
+    Worker -->|5a. Claim Job| DB
+    Store -->|6a. Download Source| CV
+    CV --> TSR --> Mesh
+    Mesh -->|7a. Upload Assets| Store
+    Mesh -->|8a. Mark READY| DB
+
+    Fallback -.->|5b. If Colab >15s Idle<br/>or Studio/Multi/Text Mode| DB
+    Fallback -.->|6b. Call Tripo API & Save GLB| Store
+
+    UI -->|9. Poll Status & Signed URLs| API
+    Store -->|10. Stream GLB / Exports| Viewer
