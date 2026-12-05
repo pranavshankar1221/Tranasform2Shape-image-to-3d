@@ -1,40 +1,39 @@
 # Transform2Shape (CS-02)
 
-> **Turn a product photo into an editable 3D asset. Inspect it from every angle before you export.**
+> Turn a product photo into an editable 3D asset. Inspect it from every angle before you export.
 
-Transform2Shape is an AI-powered web application built for the **SimplyOne Hackathon (CS-02)**. It converts a single JPG/PNG photo of an object into a textured, interactive 3D asset with side-by-side inspection, AI object recognition, mesh diagnostics, and multi-format exports (GLB, OBJ, STL).
+Transform2Shape turns product photos into editable 3D assets. The project is split between the React product experience and API (`apps/`) and the reconstruction worker (`workers/reconstruction/`).
 
-## Key Features
-- **Hybrid 3D Engine:** Runs self-hosted **TripoSR** on a Google Colab T4 GPU for fast drafts (~3–5s), with automatic failover and Studio/Text-to-3D/Multi-View support via **Tripo API v2.5**.
-- **Computer Vision Pipeline:** Automated EXIF normalization, `rembg` foreground isolation, and OpenCV input quality checks (edge cropping, mask area, blur).
-- **AI Recognition & Estimation:** Uses Gemini/Groq Vision to identify the object, estimate real-world dimensions, and translate mesh diagnostics into plain-English advice.
-- **Interactive 3D Inspector:** Side-by-side comparison of the original photo against the 3D mesh with **Textured / Clay** toggles and **Front / Side / Back** camera presets.
-- **Mesh Diagnostics & Exports:** Powered by `Trimesh` to inspect triangle count, components, and watertightness. Exports **GLB**, **OBJ+MTL (ZIP)**, and user-scaled **STL** (with optional mesh repair).
+## Phase 1: run the web and API scaffolds
+
+Requirements: Node.js 18+, a MongoDB database, and a Supabase project with a **private** bucket named `transform2shape-assets` (or set another bucket name in the API environment).
+
+1. Copy `apps/api/.env.example` to `apps/api/.env` and set `MONGODB_URI`, `SUPABASE_URL`, and the server-only `SUPABASE_SERVICE_ROLE_KEY`.
+2. In one terminal:
+
+   ```bash
+   cd apps/api
+   npm install
+   npm run dev
+   ```
+
+3. In another terminal:
+
+   ```bash
+   cd apps/web
+   npm install
+   npm run dev
+   ```
+
+The API listens on port 4000 by default; the web app uses `http://localhost:4000`. Override the frontend URL with `VITE_API_URL` in `apps/web/.env`. The API accepts a multipart JPG or PNG image in the `image` field at `POST /api/jobs`, then returns `202 { jobId, status }`. Poll `GET /api/jobs/:id` for job state and expiring signed asset URLs. `GET /health` is a basic process health check.
+
+The Three.js viewer loads `/fixtures/sample.glb`. Put a Member B sample at `apps/web/public/fixtures/sample.glb` to preview it. The current workspace does not include that fixture yet; the viewer displays a clear placeholder until it is added.
 
 ## Architecture
-- **Web (`apps/web`):** React, TypeScript, Vite, Three.js
-- **API (`apps/api`):** Node.js, Express, MongoDB Atlas, Supabase Storage
-- **GPU Worker (`workers/reconstruction`):** Python, PyTorch + CUDA, TripoSR, `rembg`, OpenCV, `Trimesh`
 
-## Quick Start
+- **Web (`apps/web`)**: React, TypeScript, Vite, Tailwind CSS, Three.js (`GLTFLoader`, `OrbitControls`).
+- **API (`apps/api`)**: Node.js, Express, TypeScript, Mongoose, Supabase private object storage.
+- **Reconstruction (`workers/reconstruction`)**: Member B's Python worker and 3D processing pipeline.
+- **Shared contract (`contracts/job.schema.json`)**: job states, engine/mode values, assets, diagnostics, and worker lease.
 
-### 1. Prerequisites
-- Node.js 18+
-- MongoDB Atlas cluster & Supabase private storage bucket
-- Google Colab account (T4 GPU runtime)
-- API Keys: Tripo API (fallback/bonus), Gemini or Groq API (recognition)
-
-### 2. Configure Environment
-Copy `.env.example` into `apps/api/.env` and `apps/web/.env` and fill in your credentials.
-
-### 3. Run the Web App & API
-```bash
-# Terminal 1 — Express API
-cd apps/api
-npm install
-npm run dev
-
-# Terminal 2 — React Frontend
-cd apps/web
-npm install
-npm run dev
+The shared API contract currently defines `triposr_colab` and `tripo_api_v3`. AI recognition, the generation workspace/polling flow, provider fallback, and export controls are planned for later phases.

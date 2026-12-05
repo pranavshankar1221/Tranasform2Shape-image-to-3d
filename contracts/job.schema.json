@@ -1,63 +1,49 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://transform2shape.local/contracts/job.schema.json",
   "title": "Transform2ShapeJob",
   "type": "object",
-  "required": ["_id", "mode", "engine", "status", "createdAt"],
+  "required": ["_id", "mode", "engine", "status", "createdAt", "assets", "warnings"],
   "properties": {
     "_id": { "type": "string" },
     "mode": { "type": "string", "enum": ["single_image", "multi_image", "text_to_3d"] },
-    "engine": { "type": "string", "enum": ["triposr_colab", "tripo_api_v25"] },
-    "status": {
-      "type": "string",
-      "enum": ["QUEUED", "PREPROCESSING", "RECONSTRUCTING", "EXPORTING", "READY", "FAILED"]
-    },
+    "engine": { "type": "string", "enum": ["triposr_colab", "tripo_api_v3"] },
+    "status": { "type": "string", "enum": ["QUEUED", "PREPROCESSING", "RECONSTRUCTING", "EXPORTING", "READY", "FAILED"] },
     "prompt": { "type": "string" },
     "recognition": {
       "type": "object",
       "properties": {
-        "objectName": { "type": "string" },
-        "category": { "type": "string" },
+        "objectName": { "type": "string" }, "category": { "type": "string" },
         "estimatedDimensionsMm": {
-          "type": "object",
-          "properties": {
-            "length": { "type": "number" },
-            "width": { "type": "number" },
-            "height": { "type": "number" }
-          }
+          "type": "object", "properties": {
+            "length": { "type": "number" }, "width": { "type": "number" }, "height": { "type": "number" }
+          }, "additionalProperties": false
         },
         "photoTip": { "type": "string" }
-      }
+      }, "additionalProperties": false
     },
     "warnings": { "type": "array", "items": { "type": "string" } },
     "assets": {
       "type": "object",
       "properties": {
-        "sourceKey": { "type": "string" },
-        "cutoutKey": { "type": "string" },
-        "glbKey": { "type": "string" },
-        "objZipKey": { "type": "string" },
-        "stlKey": { "type": "string" },
-        "repairedStlKey": { "type": "string" }
-      }
+        "sourceKey": { "type": "string" }, "cutoutKey": { "type": "string" }, "glbKey": { "type": "string" },
+        "objZipKey": { "type": "string" }, "stlKey": { "type": "string" }, "repairedStlKey": { "type": "string" }
+      }, "additionalProperties": false
     },
     "meshReport": {
       "type": "object",
       "properties": {
-        "triangles": { "type": "integer" },
-        "components": { "type": "integer" },
-        "isWatertight": { "type": "boolean" },
-        "aiSummary": { "type": "string" }
-      }
+        "triangles": { "type": "integer", "minimum": 0 }, "components": { "type": "integer", "minimum": 0 },
+        "isWatertight": { "type": "boolean" }, "aiSummary": { "type": "string" }
+      }, "additionalProperties": false
     },
     "workerLease": {
       "type": "object",
-      "properties": {
-        "workerId": { "type": "string" },
-        "attempt": { "type": "integer" },
-        "expiresAt": { "type": "string", "format": "date-time" }
-      }
+      "properties": { "workerId": { "type": "string" }, "attempt": { "type": "integer" }, "expiresAt": { "type": "string", "format": "date-time" } },
+      "additionalProperties": false
     },
     "error": { "type": "string" },
     "createdAt": { "type": "string", "format": "date-time" }
-  }
+  },
+  "additionalProperties": true
 }
