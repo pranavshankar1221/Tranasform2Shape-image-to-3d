@@ -17,6 +17,17 @@ export async function uploadSource(key: string, file: Express.Multer.File): Prom
   if (error) throw new Error(`Could not store upload: ${error.message}`);
 }
 
+export async function uploadAsset(key: string, data: Buffer, contentType: string): Promise<void> {
+  const { error } = await storage().storage.from(bucket).upload(key, data, { contentType, upsert: true });
+  if (error) throw new Error(`Could not store generated asset: ${error.message}`);
+}
+
+export async function downloadAsset(key: string): Promise<Buffer> {
+  const { data, error } = await storage().storage.from(bucket).download(key);
+  if (error) throw new Error(`Could not download asset: ${error.message}`);
+  return Buffer.from(await data.arrayBuffer());
+}
+
 export async function removeAsset(key: string): Promise<void> {
   await storage().storage.from(bucket).remove([key]);
 }

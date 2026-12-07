@@ -25,16 +25,16 @@
 
 ## Phase 3: AI Object Recognition & Diagnostics (Hours 14–20)
 **Exit Gate:** Uploads automatically display the detected object name, estimated dimensions, and plain-English mesh advice.
-- [ ] **Member A:** Wire Gemini Vision (or Groq Vision) into `POST /api/jobs` to return strict JSON (`objectName`, `category`, `estimatedDimensionsMm`, `photoTip`).
-- [ ] **Member A:** Display editable object badge and estimated dimensions in the Inspect panel.
-- [ ] **Member A:** Translate `Trimesh` diagnostics into a 1-sentence readiness summary for web vs. 3D printing.
+- [x] **Member A:** Wire Gemini Vision (or Groq Vision) into `POST /api/jobs` to return strict JSON (`objectName`, `category`, `estimatedDimensionsMm`, `photoTip`).
+- [x] **Member A:** Display editable object badge and estimated dimensions in the Inspect panel.
+- [x] **Member A:** Translate `Trimesh` diagnostics into a 1-sentence readiness summary for web vs. 3D printing.
 
 ## Phase 4: Viewer Polish, Exports & Crash-Proof Fallback (Hours 20–28)
 **Exit Gate:** All 3 formats open in Blender/Slicer, and killing Colab triggers an automatic Tripo API fallback.
-- [ ] **Member A:** Add **Textured / Clay** toggle, **Front / Side / Back / Reset** camera presets, and "Hidden surfaces are AI-inferred" trust label.
-- [ ] **Member A:** Build Export menu: GLB (primary), OBJ ZIP, and STL with mm scale input (pre-filled from AI estimate).
-- [ ] **Member A:** Implement `tripoFallback.ts` using `@vastai/tripo-sdk` (v2.5): auto-triggers if a `QUEUED` job is unclaimed for >15 seconds.
-- [ ] **Member A:** Add Engine badge in viewer (`Local TripoSR T4` vs. `Tripo v2.5 API`).
+- [x] **Member A:** Add **Textured / Clay** toggle, **Front / Side / Back / Reset** camera presets, and "Hidden surfaces are AI-inferred" trust label.
+- [x] **Member A:** Build Export menu: GLB (primary), OBJ ZIP, and STL with mm scale input (pre-filled from AI estimate).
+- [x] **Member A:** Implement `tripoApi.ts` using the Tripo v3.5 API: start Studio jobs immediately and atomically fall back when Colab leaves a job `QUEUED` for over 15 seconds.
+- [x] **Member A:** Add Engine badge in viewer (`Local TripoSR T4` vs. `Tripo v3.5 API`).
 
 ## Phase 5: High-Impact Bonus Features (Hours 28–38)
 **Exit Gate:** At least 2 bonus features work cleanly without destabilizing the core MVP.

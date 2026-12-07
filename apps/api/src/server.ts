@@ -1,9 +1,14 @@
-import 'dotenv/config';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
 import cors from 'cors';
 import express, { type ErrorRequestHandler } from 'express';
 import multer from 'multer';
 import mongoose from 'mongoose';
 import { jobsRouter } from './routes/jobs.js';
+
+const moduleDir = dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: [resolve(moduleDir, '../.env'), resolve(moduleDir, '../../.env')] });
 
 const app = express();
 app.use(cors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:5173' }));

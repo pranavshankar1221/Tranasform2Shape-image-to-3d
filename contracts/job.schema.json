@@ -43,6 +43,7 @@
       "additionalProperties": false
     },
     "error": { "type": "string" },
+    "tripoTaskId": { "type": "string" },
     "createdAt": { "type": "string", "format": "date-time" }
   },
   "additionalProperties": true
