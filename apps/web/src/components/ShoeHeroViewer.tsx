@@ -1,21 +1,71 @@
-import { useRef, useState, type PointerEvent } from 'react';
+import { useState, type PointerEvent } from 'react';
+import { figmaImages } from '../assets/figmaAssets';
 
-export default function ShoeHeroViewer() {
-  const host = useRef<HTMLDivElement>(null);
-  const [rotation, setRotation] = useState({ x: -2, y: 0 });
+type Props = {
+  onOpenEditor?: () => void;
+};
 
-  const trackPointer = (event: PointerEvent<HTMLDivElement>) => {
+export default function ShoeHeroViewer({ onOpenEditor }: Props) {
+  const [tilt, setTilt] = useState({ rx: 0, ry: 0, tx: 0, ty: 0 });
+
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') return;
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const x = (event.clientX - bounds.left) / bounds.width - 0.5;
-    const y = (event.clientY - bounds.top) / bounds.height - 0.5;
-    setRotation({ x: -y * 10, y: x * 14 });
+    const rect = event.currentTarget.getBoundingClientRect();
+    const nx = (event.clientX - rect.left) / rect.width - 0.5;
+    const ny = (event.clientY - rect.top) / rect.height - 0.5;
+    setTilt({
+      rx: -ny * 7,
+      ry: nx * 10,
+      tx: nx * 8,
+      ty: ny * 6,
+    });
   };
 
-  return <div ref={host} role="img" className="shoe-hero-viewer" onPointerMove={trackPointer} onPointerLeave={() => setRotation({ x: -2, y: 0 })} aria-label="Interactive perspective preview of the Neon Green Air Force sneaker">
-    <div className="shoe-hero-image" style={{ transform: `rotateX(${rotation.x}deg) rotateY(${rotation.y}deg)` }}>
-      <img src="/images/neon-green-air-force-sneaker.webp" alt="Neon green, black, and white Air Force style sneaker render" draggable={false}/>
+  const resetTilt = () => setTilt({ rx: 0, ry: 0, tx: 0, ty: 0 });
+
+  return (
+    <div
+      className="lp-showcase"
+      role="button"
+      tabIndex={0}
+      aria-label="Open Sneaker Study in 3D Editor"
+      onPointerMove={handlePointerMove}
+      onPointerLeave={resetTilt}
+      onClick={onOpenEditor}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onOpenEditor?.();
+        }
+      }}
+    >
+      <div className="lp-showcase-glow" aria-hidden="true" />
+      <span className="lp-bracket lp-bracket-tl" aria-hidden="true" />
+      <span className="lp-bracket lp-bracket-tr" aria-hidden="true" />
+      <span className="lp-bracket lp-bracket-bl" aria-hidden="true" />
+      <span className="lp-bracket lp-bracket-br" aria-hidden="true" />
+
+      <div
+        className="lp-showcase-media"
+        style={{
+          transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) translate3d(${tilt.tx}px, ${tilt.ty}px, 0) scale(1.02)`,
+        }}
+      >
+        <img
+          className="lp-showcase-img"
+          src={figmaImages.sneakerShowcase}
+          alt="3D sneaker study with neon green orbit rings"
+          draggable={false}
+        />
+      </div>
+
+      <div className="lp-showcase-badge">
+        <span className="t2s-dot t2s-dot-pulse" aria-hidden="true" />
+        <span>LIVE MODEL PREVIEW</span>
+      </div>
+
+      <div className="lp-showcase-caption">01 / SNEAKER STUDY</div>
+      <div className="lp-showcase-open">Open in 3D editor ↗</div>
     </div>
-    <span className="shoe-hero-hint">Move pointer to explore</span>
-  </div>;
+  );
 }

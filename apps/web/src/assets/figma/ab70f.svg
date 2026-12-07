@@ -1,0 +1,15 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="28" height="30" viewBox="0 0 28 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Lime cube mark" clip-path="url(#clip0_0_4)">
+<path id="Vector" d="M14 0L28 8L14 16L0 8L14 0Z" fill="#A7EF59"/>
+<path id="Vector_2" d="M0 8L14 16V30L0 22V8Z" fill="#50B849"/>
+<path id="Vector_3" d="M28 8L14 16V30L28 22V8Z" fill="#08752B"/>
+<path id="Vector_4" d="M14 7L20 11L14 15L8 11L14 7Z" fill="#E9FFD9"/>
+<path id="Vector_5" d="M8 11L14 15V22L8 18V11Z" fill="#C0F88A"/>
+<path id="Vector_6" d="M20 11L14 15V22L20 18V11Z" fill="#17191A"/>
+</g>
+<defs>
+<clipPath id="clip0_0_4">
+<rect width="28" height="30" fill="white"/>
+</clipPath>
+</defs>
+</svg>
