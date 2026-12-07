@@ -10,6 +10,7 @@
     "engine": { "type": "string", "enum": ["triposr_colab", "tripo_api_v3"] },
     "status": { "type": "string", "enum": ["QUEUED", "PREPROCESSING", "RECONSTRUCTING", "EXPORTING", "READY", "FAILED"] },
     "prompt": { "type": "string" },
+    "multiImageViews": { "type": "array", "items": { "type": "string", "enum": ["front", "left", "back", "right"] }, "minItems": 2, "maxItems": 4 },
     "recognition": {
       "type": "object",
       "properties": {
@@ -26,7 +27,7 @@
     "assets": {
       "type": "object",
       "properties": {
-        "sourceKey": { "type": "string" }, "cutoutKey": { "type": "string" }, "glbKey": { "type": "string" },
+        "sourceKey": { "type": "string" }, "sourceKeys": { "type": "array", "items": { "type": "string" } }, "cutoutKey": { "type": "string" }, "glbKey": { "type": "string" },
         "objZipKey": { "type": "string" }, "stlKey": { "type": "string" }, "repairedStlKey": { "type": "string" }
       }, "additionalProperties": false
     },

@@ -6,6 +6,8 @@ export type JobResponse = {
   jobId: string;
   status: JobStatus;
   mode: string;
+  prompt?: string;
+  multiImageViews?: MultiImageView[];
   engine: JobEngine;
   recognition?: { objectName?: string; category?: string; estimatedDimensionsMm?: { length?: number; width?: number; height?: number }; photoTip?: string };
   warnings: string[];
@@ -14,6 +16,8 @@ export type JobResponse = {
   error?: string;
   createdAt: string;
 };
+
+export type MultiImageView = 'front' | 'left' | 'back' | 'right';
 
 async function readError(response: Response): Promise<never> {
   const body = await response.json().catch(() => ({}));
@@ -29,9 +33,43 @@ export async function createJob(image: File, engine: JobEngine = 'triposr_colab'
   return response.json();
 }
 
+export async function createTextJob(prompt: string): Promise<{ jobId: string; status: JobStatus }> {
+  const form = new FormData();
+  form.append('mode', 'text_to_3d');
+  form.append('prompt', prompt);
+  const response = await fetch(`${API_URL}/api/jobs`, { method: 'POST', body: form });
+  if (!response.ok) return readError(response);
+  return response.json();
+}
+
+export async function createMultiImageJob(images: { file: File; view: MultiImageView }[]): Promise<{ jobId: string; status: JobStatus }> {
+  const form = new FormData();
+  form.append('mode', 'multi_image');
+  form.append('views', JSON.stringify(images.map(image => image.view)));
+  for (const image of images) form.append('images', image.file);
+  const response = await fetch(`${API_URL}/api/jobs`, { method: 'POST', body: form });
+  if (!response.ok) return readError(response);
+  return response.json();
+}
+
 export function stlDownloadUrl(jobId: string, dimensions: { length: string; width: string; height: string }): string {
   const query = new URLSearchParams(dimensions);
   return `${API_URL}/api/jobs/${encodeURIComponent(jobId)}/exports/stl?${query.toString()}`;
+}
+
+export function repairedStlDownloadUrl(jobId: string, dimensions: { length: string; width: string; height: string }): string {
+  const query = new URLSearchParams(dimensions);
+  return `${API_URL}/api/jobs/${encodeURIComponent(jobId)}/exports/repaired-stl?${query.toString()}`;
+}
+
+export async function sendToOctoPrint(jobId: string, octoprintUrl: string, apiKey: string, dimensions: { length: string; width: string; height: string }): Promise<{ message: string }> {
+  const response = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(jobId)}/printer/octoprint`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ octoprintUrl, apiKey, ...dimensions }),
+  });
+  if (!response.ok) return readError(response);
+  return response.json();
 }
 
 export function assetDownloadUrl(jobId: string, format: 'glb' | 'obj-zip'): string {

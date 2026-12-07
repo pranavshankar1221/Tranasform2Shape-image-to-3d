@@ -54,6 +54,28 @@ async function submitImageTask(sourceUrl: string): Promise<string> {
   return payload.data.task_id;
 }
 
+async function submitTextTask(prompt: string): Promise<string> {
+  const response = await fetch(`${API_BASE}/generation/text-to-model`, {
+    method: 'POST', headers: headers(),
+    body: JSON.stringify({ prompt, model: MODEL_VERSION, texture: true, pbr: true, texture_quality: 'detailed' }),
+    signal: AbortSignal.timeout(30_000)
+  });
+  const payload = await parseResponse(response);
+  if (!payload.data?.task_id) throw new Error('Tripo did not return a task id.');
+  return payload.data.task_id;
+}
+
+async function submitMultiImageTask(inputs: Record<string, string>[]): Promise<string> {
+  const response = await fetch(`${API_BASE}/generation/multiview-to-model`, {
+    method: 'POST', headers: headers(),
+    body: JSON.stringify({ inputs, model: MODEL_VERSION, texture: true, pbr: true, texture_quality: 'detailed' }),
+    signal: AbortSignal.timeout(30_000)
+  });
+  const payload = await parseResponse(response);
+  if (!payload.data?.task_id) throw new Error('Tripo did not return a task id.');
+  return payload.data.task_id;
+}
+
 async function pollTask(taskId: string): Promise<string> {
   for (let attempt = 0; attempt < MAX_POLLS; attempt += 1) {
     const response = await fetch(`${API_BASE}/tasks/${encodeURIComponent(taskId)}`, {
@@ -85,10 +107,27 @@ async function downloadGlb(url: string): Promise<Buffer> {
   return model;
 }
 
-async function generateClaimedJob(jobId: string, sourceKey: string): Promise<void> {
+async function generateClaimedJob(jobId: string): Promise<void> {
   try {
-    const sourceUrl = await signedAssetUrl(sourceKey);
-    const taskId = await submitImageTask(sourceUrl);
+    const job = await Job.findById(jobId).lean();
+    if (!job) throw new Error('The generation job could not be found.');
+    let taskId: string;
+    if (job.mode === 'text_to_3d') {
+      if (!job.prompt) throw new Error('The text prompt is missing.');
+      taskId = await submitTextTask(job.prompt);
+    } else if (job.mode === 'multi_image') {
+      const sourceKeys = job.assets?.sourceKeys ?? [];
+      const views = job.multiImageViews ?? [];
+      if (sourceKeys.length < 2 || sourceKeys.length > 4 || views.length !== sourceKeys.length) throw new Error('The multi-image job is missing its view images.');
+      const inputs: Record<string, string>[] = [];
+      for (let index = 0; index < sourceKeys.length; index += 1) {
+        inputs.push({ [views[index]]: await signedAssetUrl(sourceKeys[index]) });
+      }
+      taskId = await submitMultiImageTask(inputs);
+    } else {
+      if (!job.assets?.sourceKey) throw new Error('The image job is missing its source image.');
+      taskId = await submitImageTask(await signedAssetUrl(job.assets.sourceKey));
+    }
     await Job.updateOne({ _id: jobId }, { $set: { tripoTaskId: taskId } });
     const modelUrl = await pollTask(taskId);
     const modelData = await downloadGlb(modelUrl);
@@ -108,13 +147,13 @@ async function generateClaimedJob(jobId: string, sourceKey: string): Promise<voi
   }
 }
 
-export async function startStudioGeneration(jobId: string): Promise<void> {
+export async function startTripoGeneration(jobId: string): Promise<void> {
   const job = await Job.findOneAndUpdate(
     { _id: jobId, status: 'QUEUED', engine: 'tripo_api_v3' },
     { $set: { status: 'RECONSTRUCTING', 'workerLease.workerId': 'tripo_api_studio', 'workerLease.expiresAt': new Date(Date.now() + 60_000) }, $inc: { 'workerLease.attempt': 1 } },
     { new: true }
   ).lean();
-  if (job?.assets?.sourceKey) await generateClaimedJob(jobId, job.assets.sourceKey);
+  if (job) await generateClaimedJob(jobId);
 }
 
 export function scheduleColabFallback(jobId: string, sourceKey: string): void {
@@ -130,7 +169,7 @@ export function scheduleColabFallback(jobId: string, sourceKey: string): void {
         },
         { new: true }
       ).lean();
-      if (claimed) await generateClaimedJob(jobId, sourceKey);
+      if (claimed) await generateClaimedJob(jobId);
     })().catch(error => console.error(`Could not schedule Tripo fallback for job ${jobId}:`, error));
   }, delay);
   timer.unref?.();

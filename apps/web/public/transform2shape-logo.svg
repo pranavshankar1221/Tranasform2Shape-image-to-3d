@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="1024" height="1024">
+  <title>Transform2Shape logo</title>
+  <desc>Transparent-background isometric open cube mark in lime green, deep green and charcoal.</desc>
+
+  <!-- Outer dark cube silhouette -->
+  <path fill="#111314" d="
+    M256 28 405 113 Q423 123 423 145 V357
+    Q423 382 402 395 L270 472 Q256 480 242 472
+    L110 395 Q89 383 89 358 V145
+    Q89 123 107 113 L242 29 Q249 25 256 28Z"/>
+
+  <!-- Right charcoal face -->
+  <path fill="#080A0B" d="
+    M256 194 405 108 Q423 119 423 145 V357
+    Q423 382 402 395 L256 480Z"/>
+
+  <!-- Left lower charcoal face -->
+  <path fill="#242829" d="
+    M89 145 256 241 V480 L110 395
+    Q89 383 89 358Z"/>
+
+  <!-- Deep green inner/front face -->
+  <path fill="#08752B" d="
+    M256 241 320 204 V442 L256 480Z"/>
+
+  <!-- Upper lime surface with a true transparent diamond opening -->
+  <path fill="#A7EF59" fill-rule="evenodd" d="
+    M256 28 405 113 256 202 107 113Z
+    M256 132 316 167 256 203 196 167Z"/>
+
+  <!-- Left lime vertical face -->
+  <path fill="#9BE84D" d="
+    M107 113 196 167 196 307 256 344 256 480
+    110 395 Q89 383 89 358 V145 Q89 123 107 113Z"/>
+
+  <!-- Green bevel on the inner right edge of the opening -->
+  <path fill="#39B83E" d="
+    M256 202 316 167 316 190 256 226Z"/>
+
+  <!-- Front green plane, slightly darker at the lower tip -->
+  <path fill="#08752B" d="M196 307 256 344 256 480 196 445Z"/>
+
+  <!-- Small lime highlight along the left inner wall -->
+  <path fill="#B5F56D" d="M196 167 256 202 256 226 196 191Z"/>
+</svg>

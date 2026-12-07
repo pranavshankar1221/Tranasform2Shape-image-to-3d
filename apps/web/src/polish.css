@@ -1,0 +1,8 @@
+/* Final layout and shape overrides, loaded after the base product styles. */
+.app-shell{width:100%;max-width:none;margin:0;padding:0 clamp(20px,3vw,60px)}
+.topbar{border-bottom-width:2px;border-radius:0 0 16px 16px}
+.upload-card,.progress-card,.cutout-card,.recognition-card,.readiness-card,.inspect-panel,.export-card,.settings-nav,.settings-card,.project-card,.tips{border-width:1.5px;border-radius:15px}
+.upload-card{border-radius:17px}
+.primary-button,.secondary-button,.input-mode-tabs,.mode-switch,.inspect-tabs{border-radius:11px}
+.lp-stage,.lp-showcase,.lp-showcase-window,.lp-feature-card,.lp-step,.lp-export-band,.lp-final-cta{border-width:2px}
+@media(max-width:680px){.app-shell{padding:0 16px}.topbar{border-radius:0 0 13px 13px}}
