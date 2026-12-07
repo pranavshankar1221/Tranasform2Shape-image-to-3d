@@ -2,6 +2,7 @@ import gc
 import os
 import shutil
 import tempfile
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -72,6 +73,37 @@ def _claim_next_job(jobs_col, worker_id: str, lease_seconds: int):
     )
 
 
+def _start_lease_heartbeat(
+    jobs_col,
+    job_oid,
+    worker_id: str,
+    lease_seconds: int,
+    interval_seconds: int = 30,
+) -> tuple[threading.Event, threading.Thread]:
+    """Periodically renew workerLease.expiresAt while a long job is running."""
+    stop_event = threading.Event()
+
+    def _beat() -> None:
+        while not stop_event.wait(interval_seconds):
+            try:
+                now = _now_utc()
+                jobs_col.update_one(
+                    {"_id": job_oid, "workerLease.workerId": worker_id},
+                    {
+                        "$set": {
+                            "workerLease.expiresAt": now + timedelta(seconds=lease_seconds),
+                            "updatedAt": now,
+                        }
+                    },
+                )
+            except Exception as err:
+                print(f"[{job_oid}] Lease heartbeat warning: {err}")
+
+    thread = threading.Thread(target=_beat, daemon=True)
+    thread.start()
+    return stop_event, thread
+
+
 def _process_job(
     job: dict,
     jobs_col,
@@ -88,6 +120,12 @@ def _process_job(
         raise ValueError(f"Job {job_id} is missing assets.sourceKey")
 
     work_dir = tempfile.mkdtemp(prefix=f"t2s_{job_id}_")
+    heartbeat_stop, heartbeat_thread = _start_lease_heartbeat(
+        jobs_col,
+        job_oid,
+        (job.get("workerLease") or {}).get("workerId", ""),
+        lease_seconds,
+    )
     try:
         print(f"[{job_id}] Downloading source image: {source_key}")
         source_bytes = supabase_client.storage.from_(bucket).download(source_key)
@@ -178,6 +216,8 @@ def _process_job(
             },
         )
     finally:
+        heartbeat_stop.set()
+        heartbeat_thread.join(timeout=2)
         shutil.rmtree(work_dir, ignore_errors=True)
         _free_memory()
 
