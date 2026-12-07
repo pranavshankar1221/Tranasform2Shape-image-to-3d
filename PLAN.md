@@ -21,7 +21,7 @@
 - [x] **Member B:** Implement `preprocess.py` (EXIF fix, `rembg` cutout, edge-contact & blur warnings) and upload cutout immediately.
 - [x] **Member B:** Implement `reconstruct.py` (TripoSR) and `export.py` (GLB, OBJ+MTL ZIP, STL).
 - [x] **Member B:** Implement `validate.py` (`Trimesh` triangle count, components, watertightness).
-- [ ] **Member A:** Build 3-state workspace: **Upload** → **Generate** (live cutout + stage polling) → **Inspect** (side-by-side photo & 3D viewer).
+- [x] **Member A:** Build 3-state workspace: **Upload** → **Generate** (live cutout + stage polling) → **Inspect** (side-by-side photo & 3D viewer).
 
 ## Phase 3: AI Object Recognition & Diagnostics (Hours 14–20)
 **Exit Gate:** Uploads automatically display the detected object name, estimated dimensions, and plain-English mesh advice.
