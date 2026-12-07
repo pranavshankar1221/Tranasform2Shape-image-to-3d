@@ -1,0 +1,20 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="68" height="68" viewBox="0 0 68 68" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="XYZ orientation gizmo">
+<g id="Vector">
+<path d="M33 42V15Z" fill="black"/>
+<path d="M33 42V15" stroke-width="2" stroke="#83B5FF"/>
+</g>
+<g id="Vector_2">
+<path d="M33 42L55 53Z" fill="black"/>
+<path d="M33 42L55 53" stroke-width="2" stroke="#FF837D"/>
+</g>
+<g id="Vector_3">
+<path d="M33 42L12 54Z" fill="black"/>
+<path d="M33 42L12 54" stroke-width="2" stroke="#A7EF59"/>
+</g>
+<path id="Vector_4" d="M33 46C35.2091 46 37 44.2091 37 42C37 39.7909 35.2091 38 33 38C30.7909 38 29 39.7909 29 42C29 44.2091 30.7909 46 33 46Z" fill="#F4F8F2"/>
+<path id="Vector_5" d="M33 15C35.2091 15 37 13.2091 37 11C37 8.79086 35.2091 7 33 7C30.7909 7 29 8.79086 29 11C29 13.2091 30.7909 15 33 15Z" fill="#83B5FF"/>
+<path id="Vector_6" d="M57 58C59.2091 58 61 56.2091 61 54C61 51.7909 59.2091 50 57 50C54.7909 50 53 51.7909 53 54C53 56.2091 54.7909 58 57 58Z" fill="#FF837D"/>
+<path id="Vector_7" d="M10 59C12.2091 59 14 57.2091 14 55C14 52.7909 12.2091 51 10 51C7.79086 51 6 52.7909 6 55C6 57.2091 7.79086 59 10 59Z" fill="#A7EF59"/>
+</g>
+</svg>

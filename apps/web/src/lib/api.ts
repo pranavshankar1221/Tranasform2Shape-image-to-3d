@@ -1,3 +1,5 @@
+import { auth } from './firebase';
+
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
 
 export type JobStatus = 'QUEUED' | 'PREPROCESSING' | 'RECONSTRUCTING' | 'EXPORTING' | 'READY' | 'FAILED';
@@ -9,9 +11,19 @@ export type JobResponse = {
   prompt?: string;
   multiImageViews?: MultiImageView[];
   engine: JobEngine;
-  recognition?: { objectName?: string; category?: string; estimatedDimensionsMm?: { length?: number; width?: number; height?: number }; photoTip?: string };
+  recognition?: {
+    objectName?: string;
+    category?: string;
+    estimatedDimensionsMm?: { length?: number; width?: number; height?: number };
+    photoTip?: string;
+  };
   warnings: string[];
-  meshReport?: { triangles?: number; components?: number; isWatertight?: boolean; aiSummary?: string };
+  meshReport?: {
+    triangles?: number;
+    components?: number;
+    isWatertight?: boolean;
+    aiSummary?: string;
+  };
   assets: Record<string, string | undefined>;
   error?: string;
   createdAt: string;
@@ -19,16 +31,37 @@ export type JobResponse = {
 
 export type MultiImageView = 'front' | 'left' | 'back' | 'right';
 
+async function authHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { ...extra };
+  if (auth?.currentUser) {
+    try {
+      const token = await auth.currentUser.getIdToken();
+      headers.Authorization = `Bearer ${token}`;
+      headers['X-User-Id'] = auth.currentUser.uid;
+    } catch {
+      // ignore if token fetch fails
+    }
+  }
+  return headers;
+}
+
 async function readError(response: Response): Promise<never> {
   const body = await response.json().catch(() => ({}));
   throw new Error(body.error ?? `Request failed (${response.status})`);
 }
 
-export async function createJob(image: File, engine: JobEngine = 'triposr_colab'): Promise<{ jobId: string; status: JobStatus }> {
+export async function createJob(
+  image: File,
+  engine: JobEngine = 'triposr_colab'
+): Promise<{ jobId: string; status: JobStatus }> {
   const form = new FormData();
   form.append('image', image);
   form.append('engine', engine);
-  const response = await fetch(`${API_URL}/api/jobs`, { method: 'POST', body: form });
+  const response = await fetch(`${API_URL}/api/jobs`, {
+    method: 'POST',
+    headers: await authHeaders(),
+    body: form,
+  });
   if (!response.ok) return readError(response);
   return response.json();
 }
@@ -37,35 +70,56 @@ export async function createTextJob(prompt: string): Promise<{ jobId: string; st
   const form = new FormData();
   form.append('mode', 'text_to_3d');
   form.append('prompt', prompt);
-  const response = await fetch(`${API_URL}/api/jobs`, { method: 'POST', body: form });
+  const response = await fetch(`${API_URL}/api/jobs`, {
+    method: 'POST',
+    headers: await authHeaders(),
+    body: form,
+  });
   if (!response.ok) return readError(response);
   return response.json();
 }
 
-export async function createMultiImageJob(images: { file: File; view: MultiImageView }[]): Promise<{ jobId: string; status: JobStatus }> {
+export async function createMultiImageJob(
+  images: { file: File; view: MultiImageView }[]
+): Promise<{ jobId: string; status: JobStatus }> {
   const form = new FormData();
   form.append('mode', 'multi_image');
-  form.append('views', JSON.stringify(images.map(image => image.view)));
+  form.append('views', JSON.stringify(images.map((image) => image.view)));
   for (const image of images) form.append('images', image.file);
-  const response = await fetch(`${API_URL}/api/jobs`, { method: 'POST', body: form });
+  const response = await fetch(`${API_URL}/api/jobs`, {
+    method: 'POST',
+    headers: await authHeaders(),
+    body: form,
+  });
   if (!response.ok) return readError(response);
   return response.json();
 }
 
-export function stlDownloadUrl(jobId: string, dimensions: { length: string; width: string; height: string }): string {
+export function stlDownloadUrl(
+  jobId: string,
+  dimensions: { length: string; width: string; height: string }
+): string {
   const query = new URLSearchParams(dimensions);
   return `${API_URL}/api/jobs/${encodeURIComponent(jobId)}/exports/stl?${query.toString()}`;
 }
 
-export function repairedStlDownloadUrl(jobId: string, dimensions: { length: string; width: string; height: string }): string {
+export function repairedStlDownloadUrl(
+  jobId: string,
+  dimensions: { length: string; width: string; height: string }
+): string {
   const query = new URLSearchParams(dimensions);
   return `${API_URL}/api/jobs/${encodeURIComponent(jobId)}/exports/repaired-stl?${query.toString()}`;
 }
 
-export async function sendToOctoPrint(jobId: string, octoprintUrl: string, apiKey: string, dimensions: { length: string; width: string; height: string }): Promise<{ message: string }> {
+export async function sendToOctoPrint(
+  jobId: string,
+  octoprintUrl: string,
+  apiKey: string,
+  dimensions: { length: string; width: string; height: string }
+): Promise<{ message: string }> {
   const response = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(jobId)}/printer/octoprint`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: await authHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify({ octoprintUrl, apiKey, ...dimensions }),
   });
   if (!response.ok) return readError(response);
@@ -77,7 +131,9 @@ export function assetDownloadUrl(jobId: string, format: 'glb' | 'obj-zip'): stri
 }
 
 export async function getJob(jobId: string): Promise<JobResponse> {
-  const response = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(jobId)}`);
+  const response = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(jobId)}`, {
+    headers: await authHeaders(),
+  });
   if (!response.ok) return readError(response);
   return response.json();
 }
