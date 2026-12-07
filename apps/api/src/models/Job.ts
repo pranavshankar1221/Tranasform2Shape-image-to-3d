@@ -9,6 +9,7 @@ const jobSchema = new Schema({
   warnings: { type: [String], default: [] },
   meshReport: { triangles: Number, components: Number, isWatertight: Boolean, aiSummary: String },
   workerLease: { workerId: String, attempt: Number, expiresAt: Date },
+  tripoTaskId: String,
   error: String
 }, { timestamps: { createdAt: true, updatedAt: true }, versionKey: false });
 
@@ -22,6 +23,7 @@ export interface JobDocument {
   recognition?: Record<string, unknown>;
   meshReport?: Record<string, unknown>;
   workerLease?: Record<string, unknown>;
+  tripoTaskId?: string;
   createdAt: Date;
   error?: string;
 }
