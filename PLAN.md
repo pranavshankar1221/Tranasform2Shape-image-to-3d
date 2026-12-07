@@ -28,6 +28,7 @@
 - [x] **Member A:** Wire Gemini Vision (or Groq Vision) into `POST /api/jobs` to return strict JSON (`objectName`, `category`, `estimatedDimensionsMm`, `photoTip`).
 - [x] **Member A:** Display editable object badge and estimated dimensions in the Inspect panel.
 - [x] **Member A:** Translate `Trimesh` diagnostics into a 1-sentence readiness summary for web vs. 3D printing.
+- [x] **Member A:** Normalize nullable lean-query mesh metrics before passing them to the typed AI readiness helper.
 
 ## Phase 4: Viewer Polish, Exports & Crash-Proof Fallback (Hours 20–28)
 **Exit Gate:** All 3 formats open in Blender/Slicer, and killing Colab triggers an automatic Tripo API fallback.
@@ -39,11 +40,35 @@
 ## Phase 5: High-Impact Bonus Features (Hours 28–38)
 **Exit Gate:** At least 2 bonus features work cleanly without destabilizing the core MVP.
 - [x] **Member B:** **Automatic Mesh Repair:** Add repair routine (`trimesh.repair.fill_holes()`, fix normals, keep largest component) on a separate mesh copy for STL export.
-- [ ] **Member A:** **Text-to-3D Tab:** Route text prompts to Tripo API `text_to_model`.
-- [ ] **Member A:** **Multi-Image Mode (Stretch):** Accept 2–4 angles and route to Tripo API `multiview_to_model`.
+- [x] **Member A:** **Text-to-3D Tab:** Route text prompts to Tripo API `text_to_model`.
+- [x] **Member A:** **Multi-Image Mode (Stretch):** Accept 2–4 labeled angles and route to Tripo API `multiview_to_model`.
 
 ## Phase 6: Warm-Up, Benchmark & Demo Freeze (Hours 38–48)
 **Exit Gate:** Rehearsed 90-second live demo with offline fallback ready.
 - [ ] **Shared:** Test 8–10 physical objects; log latency, export success, and front/rear quality in `benchmarks/results.csv`.
 - [ ] **Shared:** Save 1 pre-generated hero asset clearly labeled "Previously generated sample" for Wi-Fi failure resilience.
 - [ ] **Member B:** Run 1 warm-up image on Colab T4 10 minutes before judging to keep weights hot in VRAM.
+
+## Phase 7: Product Workspace, Printer Integration & Visual Polish
+**Exit Gate:** The six primary product screens are navigable; a model can be inspected and exported, and an STL can be uploaded to OctoPrint without starting a print automatically.
+- [x] **Member A:** Build a long-form landing page with a reactive sneaker hero, product features, workflow, exports, FAQ, and creation CTAs.
+- [x] **Member A:** Restyle image, text, and multi-image upload flows for the dark product workspace.
+- [x] **Member A:** Upgrade the Three.js viewer with `RoomEnvironment`, ACES tone mapping, a wireframe mode, adjustable studio lighting, and a colored Cartesian axis gizmo.
+- [x] **Member A:** Keep model inspection, mesh diagnostics, dimensions, and GLB / OBJ / STL exports accessible from the workspace.
+- [x] **Member A:** Copy the supplied cube logo into the web public assets and reuse it with a consistent Transform2Shape wordmark in the header and footer.
+- [x] **Member A:** Expand the landing page with feature, workflow, export, FAQ, and responsive CTA sections; add page-change scroll reset and mobile-aware navigation.
+- [x] **Member A:** Add a persistent light / dark theme toggle and widen desktop content to use the available viewport.
+- [x] **Member A:** Replace the landing studio panel image with the supplied cat mascot, strengthen rounded section borders and hero orbits, and move the Cartesian gizmo to Inspect.
+- [x] **Member A:** Organize the logo and image assets under the web app public and source asset directories.
+- [x] **Member A:** Add a My Projects gallery backed by per-browser recent job IDs.
+- [x] **Member A:** Add Settings for the default generation engine, local history, storage information, and OctoPrint guidance.
+- [x] **Member A:** Add an OctoPrint modal and API upload route for dimension-scaled repaired STL; do not save API keys or auto-start printing.
+- [ ] **Member A:** Confirm visual behavior at mobile, tablet, and desktop sizes and exercise the full project navigation flow.
+- [ ] **Member A:** Verify OctoPrint upload against a reachable private-network OctoPrint instance with a test API key.
+- [x] **Member A:** Use the supplied Neon Green Air Force sneaker render as a pointer-reactive perspective hero visual; retain the interactive Three.js viewport for actual model orbit and zoom.
+
+## Member B Handoff
+- [ ] **Member B:** Add a square cutout with 15% transparent margin around the object in `workers/reconstruction/pipeline/preprocess.py`; the current prepped input uses an opaque gray canvas with about 85% foreground occupancy, so keep the TripoSR gray-input requirement in mind and compute the crop from the alpha channel.
+- [x] **Member B:** Export a base STL from an independent mesh copy.
+- [x] **Member B:** Repair a separate mesh copy, keep the largest connected component, fix normals, fill holes, export `repaired.stl`, and persist `assets.repairedStlKey`.
+- [ ] **Member B:** Verify base and repaired STLs in a slicer and report whether repair improves watertightness on representative objects.
