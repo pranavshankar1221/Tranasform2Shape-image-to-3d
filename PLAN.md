@@ -38,7 +38,7 @@
 
 ## Phase 5: High-Impact Bonus Features (Hours 28–38)
 **Exit Gate:** At least 2 bonus features work cleanly without destabilizing the core MVP.
-- [ ] **Member B:** **Automatic Mesh Repair:** Add repair routine (`trimesh.repair.fill_holes()`, fix normals, keep largest component) on a separate mesh copy for STL export.
+- [x] **Member B:** **Automatic Mesh Repair:** Add repair routine (`trimesh.repair.fill_holes()`, fix normals, keep largest component) on a separate mesh copy for STL export.
 - [ ] **Member A:** **Text-to-3D Tab:** Route text prompts to Tripo API `text_to_model`.
 - [ ] **Member A:** **Multi-Image Mode (Stretch):** Accept 2–4 angles and route to Tripo API `multiview_to_model`.
 

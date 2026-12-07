@@ -183,10 +183,12 @@ def _process_job(
         glb_key = f"jobs/{job_id}/exports/mesh.glb"
         obj_zip_key = f"jobs/{job_id}/exports/mesh_obj.zip"
         stl_key = f"jobs/{job_id}/exports/mesh.stl"
+        repaired_stl_key = f"jobs/{job_id}/exports/repaired.stl"
 
         _upload_file(supabase_client, bucket, glb_key, exported["glb_path"], "model/gltf-binary")
         _upload_file(supabase_client, bucket, obj_zip_key, exported["obj_zip_path"], "application/zip")
         _upload_file(supabase_client, bucket, stl_key, exported["stl_path"], "model/stl")
+        _upload_file(supabase_client, bucket, repaired_stl_key, exported["repaired_stl_path"], "model/stl")
 
         jobs_col.update_one(
             {"_id": job_oid},
@@ -196,6 +198,7 @@ def _process_job(
                     "assets.glbKey": glb_key,
                     "assets.objZipKey": obj_zip_key,
                     "assets.stlKey": stl_key,
+                    "assets.repairedStlKey": repaired_stl_key,
                     "meshReport": mesh_report,
                     "updatedAt": _now_utc(),
                 }
