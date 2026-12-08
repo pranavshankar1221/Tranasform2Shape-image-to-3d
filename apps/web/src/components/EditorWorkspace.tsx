@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { HelpCircle } from 'lucide-react';
 import { figmaSvgs } from '../assets/figmaAssets';
+import type { JobEngine } from '../lib/api';
 import type {
   CameraViewMode,
   DisplayMode,
@@ -13,6 +14,7 @@ type EditorWorkspaceProps = {
   modelName: string;
   projectCode: string;
   statusLabel: string;
+  engine?: JobEngine;
   modelSrc?: string;
   presetKind: 'sneaker' | 'chair' | 'fox' | 'mug';
   telemetry: MeshTelemetry;
@@ -36,7 +38,7 @@ const ENVIRONMENTS: { id: ViewportEnvironment; label: string }[] = [
 ];
 
 const CAMERA_VIEWS: { id: CameraViewMode; label: string; readout: string }[] = [
-  { id: 'perspective', label: 'Perspective', readout: 'USER PERSPECTIVE' },
+  { id: 'perspective', label: 'Perspective (Reset)', readout: 'USER PERSPECTIVE' },
   { id: 'front', label: 'Front', readout: 'FRONT ORTHOGRAPHIC' },
   { id: 'side', label: 'Side', readout: 'SIDE VIEW' },
   { id: 'back', label: 'Back', readout: 'BACK VIEW' },
@@ -47,6 +49,7 @@ export default function EditorWorkspace({
   modelName,
   projectCode,
   statusLabel,
+  engine = 'triposr_colab',
   modelSrc,
   presetKind,
   telemetry,
@@ -71,6 +74,7 @@ export default function EditorWorkspace({
   const activeModeObj = DISPLAY_MODES.find((m) => m.id === displayMode)!;
   const activeCameraObj = CAMERA_VIEWS.find((c) => c.id === cameraView)!;
   const activeEnvObj = ENVIRONMENTS.find((e) => e.id === environment)!;
+  const engineLabel = engine === 'tripo_api_v3' ? 'Tripo v3.5 API' : 'Local TripoSR T4';
 
   const cycleView = () => {
     const idx = CAMERA_VIEWS.findIndex((c) => c.id === cameraView);
@@ -89,9 +93,20 @@ export default function EditorWorkspace({
               <span className="t2s-dot" aria-hidden="true" />
               <span>{statusLabel}</span>
             </span>
+            <span
+              className="t2s-pill-accent"
+              style={{
+                background: 'var(--color-raised)',
+                border: '1px solid var(--color-line)',
+                color: 'var(--color-text)',
+              }}
+              title="Active 3D reconstruction engine"
+            >
+              <span>{engineLabel}</span>
+            </span>
           </div>
           <p className="ws-toolbar-sub">
-            Project {projectCode} &nbsp;·&nbsp; Saved just now
+            Project {projectCode} &nbsp;·&nbsp; Hidden surfaces are AI-inferred &nbsp;·&nbsp; Scale not calibrated
           </p>
         </div>
 
@@ -241,7 +256,7 @@ export default function EditorWorkspace({
               }}
             >
               <span aria-hidden="true">⛶</span>
-              <span>Frame model</span>
+              <span>Reset view</span>
             </button>
           </div>
 
@@ -378,6 +393,9 @@ export default function EditorWorkspace({
             <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--color-muted)' }}>
               ◉ &nbsp;{activeEnvObj.label}
             </div>
+            <div style={{ fontSize: 11, color: 'var(--color-muted)' }}>
+              Engine: <strong style={{ color: 'var(--color-text)' }}>{engineLabel}</strong>
+            </div>
           </section>
 
           <section className="ws-card ws-card-compact">
@@ -422,6 +440,9 @@ export default function EditorWorkspace({
             >
               View mesh details
             </button>
+            <p style={{ margin: '4px 0 0', fontSize: 11, lineHeight: '15px', color: 'var(--color-muted)' }}>
+              Scale not calibrated &nbsp;·&nbsp; Hidden surfaces are AI-inferred
+            </p>
           </section>
         </aside>
       </div>

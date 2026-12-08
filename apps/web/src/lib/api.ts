@@ -137,3 +137,36 @@ export async function getJob(jobId: string): Promise<JobResponse> {
   if (!response.ok) return readError(response);
   return response.json();
 }
+
+export async function listJobs(): Promise<JobResponse[]> {
+  const response = await fetch(`${API_URL}/api/jobs`, {
+    headers: await authHeaders(),
+  });
+  if (!response.ok) return readError(response);
+  const data = (await response.json()) as { jobs?: JobResponse[] };
+  return Array.isArray(data.jobs) ? data.jobs : [];
+}
+
+export async function deleteJob(jobId: string): Promise<void> {
+  const response = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(jobId)}`, {
+    method: 'DELETE',
+    headers: await authHeaders(),
+  });
+  if (!response.ok) return readError(response);
+}
+
+export async function downloadAuthenticatedAsset(url: string, filename: string): Promise<void> {
+  const response = await fetch(url, {
+    headers: await authHeaders(),
+  });
+  if (!response.ok) return readError(response);
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}

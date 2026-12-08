@@ -1,6 +1,7 @@
 import { Schema, model } from 'mongoose';
 
 const jobSchema = new Schema({
+  userId: { type: String, index: true },
   mode: { type: String, enum: ['single_image', 'multi_image', 'text_to_3d'], default: 'single_image', required: true },
   engine: { type: String, enum: ['triposr_colab', 'tripo_api_v3'], default: 'triposr_colab', required: true },
   status: { type: String, enum: ['QUEUED', 'PREPROCESSING', 'RECONSTRUCTING', 'EXPORTING', 'READY', 'FAILED'], default: 'QUEUED', required: true },
@@ -17,6 +18,7 @@ const jobSchema = new Schema({
 
 export interface JobDocument {
   _id: unknown;
+  userId?: string;
   mode: 'single_image' | 'multi_image' | 'text_to_3d';
   engine: 'triposr_colab' | 'tripo_api_v3';
   status: 'QUEUED' | 'PREPROCESSING' | 'RECONSTRUCTING' | 'EXPORTING' | 'READY' | 'FAILED';

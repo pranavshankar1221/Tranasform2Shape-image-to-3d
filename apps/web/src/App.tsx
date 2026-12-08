@@ -5,7 +5,9 @@ import {
   createJob,
   createMultiImageJob,
   createTextJob,
+  deleteJob,
   getJob,
+  listJobs,
   sendToOctoPrint,
   type JobResponse,
   type MultiImageView,
@@ -199,23 +201,35 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [screen]);
 
-  // Load real projects when opening My Projects
+  // Load real projects from authenticated MongoDB backend when opening My Projects
   useEffect(() => {
-    if (!user || screen !== 'projects' || projectIds.length === 0) return;
+    if (!user || screen !== 'projects') return;
     let cancelled = false;
-    void Promise.all(projectIds.map((id) => getJob(id).catch(() => undefined))).then((results) => {
-      if (!cancelled) {
-        setRealProjects(
-          results
-            .filter((item): item is JobResponse => Boolean(item))
-            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        );
+    void (async () => {
+      try {
+        const backendJobs = await listJobs();
+        if (cancelled) return;
+        setRealProjects(backendJobs);
+        setProjectIds((curr) => {
+          const merged = [...new Set([...backendJobs.map((j) => j.jobId), ...curr])].slice(0, 50);
+          return merged;
+        });
+      } catch {
+        if (projectIds.length === 0) return;
+        const results = await Promise.all(projectIds.map((id) => getJob(id).catch(() => undefined)));
+        if (!cancelled) {
+          setRealProjects(
+            results
+              .filter((item): item is JobResponse => Boolean(item))
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          );
+        }
       }
-    });
+    })();
     return () => {
       cancelled = true;
     };
-  }, [user, screen, projectIds]);
+  }, [user, screen]);
 
   // Poll active backend job
   useEffect(() => {
@@ -556,6 +570,7 @@ export default function App() {
               onDeleteRealProject={(id) => {
                 setProjectIds((curr) => curr.filter((x) => x !== id));
                 setRealProjects((curr) => curr.filter((x) => x.jobId !== id));
+                void deleteJob(id).catch(() => undefined);
               }}
               onDeleteSampleProject={(id) =>
                 setDismissedSampleIds((curr) => (curr.includes(id) ? curr : [...curr, id]))
@@ -620,6 +635,7 @@ export default function App() {
               modelName={activeModelName}
               projectCode={activeProjectCode}
               statusLabel={job?.status === 'FAILED' ? 'Failed' : 'Ready'}
+              engine={job?.engine ?? (engine === 'studio' ? 'tripo_api_v3' : 'triposr_colab')}
               modelSrc={activeModelSrc}
               presetKind={selectedSample.presetKind}
               telemetry={telemetry}

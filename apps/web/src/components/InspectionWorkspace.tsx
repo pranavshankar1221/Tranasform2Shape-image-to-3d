@@ -54,6 +54,9 @@ export default function InspectionWorkspace({
       ? ['Consider decimation for web or mobile delivery.']
       : [];
 
+  const engineLabel =
+    job?.engine === 'tripo_api_v3' ? 'Tripo v3.5 API' : 'Local TripoSR T4';
+
   return (
     <>
       <div className="ws-toolbar">
@@ -65,8 +68,20 @@ export default function InspectionWorkspace({
               <span className="t2s-dot" aria-hidden="true" />
               <span>Ready</span>
             </span>
+            <span
+              className="t2s-pill-accent"
+              style={{
+                background: 'var(--color-raised)',
+                border: '1px solid var(--color-line)',
+                color: 'var(--color-text)',
+              }}
+            >
+              <span>{engineLabel}</span>
+            </span>
           </div>
-          <p className="ws-toolbar-sub">{modelName} &nbsp;/&nbsp; Revision 01</p>
+          <p className="ws-toolbar-sub">
+            {modelName} &nbsp;·&nbsp; Hidden surfaces are AI-inferred &nbsp;·&nbsp; Scale not calibrated
+          </p>
         </div>
 
         <div className="ws-toolbar-actions">
@@ -226,6 +241,9 @@ export default function InspectionWorkspace({
               <p style={{ margin: 0, fontSize: 12, lineHeight: '16px', color: 'var(--color-muted)' }}>
                 {job?.meshReport?.aiSummary ||
                   'No blocking issues detected. The mesh is ready for export.'}
+              </p>
+              <p style={{ margin: 0, fontSize: 11, lineHeight: '15px', color: 'var(--color-muted)' }}>
+                Note: Hidden surfaces are AI-inferred; verify physical tolerances before printing.
               </p>
               <div className="ws-divider" />
               <div className="ws-kv-row ws-kv-row-sm">

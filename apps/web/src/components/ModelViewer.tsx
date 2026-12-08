@@ -294,7 +294,7 @@ const ModelViewer = forwardRef<ModelViewerHandle, Props>(function ModelViewer(
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.1;
     el.appendChild(renderer.domElement);
 
     const pmrem = new THREE.PMREMGenerator(renderer);

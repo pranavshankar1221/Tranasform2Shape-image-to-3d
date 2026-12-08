@@ -3,6 +3,7 @@ import { Printer } from 'lucide-react';
 import { figmaSvgs } from '../assets/figmaAssets';
 import {
   assetDownloadUrl,
+  downloadAuthenticatedAsset,
   repairedStlDownloadUrl,
   stlDownloadUrl,
   type JobResponse,
@@ -41,6 +42,7 @@ export default function ExportWorkspace({
   const [origin, setOrigin] = useState<'center' | 'bottom'>('center');
   const [downloadProgress, setDownloadProgress] = useState(100);
   const [exportComplete, setExportComplete] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
 
   const slug =
     modelName
@@ -86,16 +88,21 @@ export default function ExportWorkspace({
     return undefined;
   };
 
-  const triggerDownload = () => {
+  const triggerDownload = async () => {
+    setDownloadError('');
     setDownloadProgress(35);
     const href = resolveDownloadHref();
     if (href) {
-      window.open(href, '_blank', 'noopener');
+      try {
+        await downloadAuthenticatedAsset(href, outputFilename);
+      } catch (err) {
+        setDownloadProgress(100);
+        setDownloadError(err instanceof Error ? err.message : 'Download failed. Please try again.');
+        return;
+      }
     }
-    setTimeout(() => {
-      setDownloadProgress(100);
-      setExportComplete(true);
-    }, 380);
+    setDownloadProgress(100);
+    setExportComplete(true);
   };
 
   const formats: {
@@ -298,6 +305,12 @@ export default function ExportWorkspace({
               <div className="ws-progress-track">
                 <div className="ws-progress-fill" style={{ width: `${downloadProgress}%` }} />
               </div>
+
+              {downloadError && (
+                <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--color-danger, #ff6b6b)' }}>
+                  {downloadError}
+                </p>
+              )}
 
               {exportComplete && (
                 <div
