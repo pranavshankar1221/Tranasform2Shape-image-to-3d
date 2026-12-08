@@ -1,9 +1,30 @@
-import { useState } from 'react';
-import { Images, LoaderCircle, Sparkles, TriangleAlert, Type, Upload } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Images, LoaderCircle, Sparkles, TriangleAlert, Type, Upload, X } from 'lucide-react';
 import { figmaSvgs } from '../assets/figmaAssets';
 import { SAMPLE_PROJECTS } from '../data/samples';
 import type { MultiImageView } from '../lib/api';
 import type { GenerationEngineChoice, InputMode, SampleProject } from '../types/workspace';
+
+const MULTI_VIEW_SLOTS: {
+  view: MultiImageView;
+  label: string;
+  required: boolean;
+  hint: string;
+}[] = [
+  { view: 'front', label: 'Front', required: true, hint: 'Primary facing shot' },
+  { view: 'left', label: 'Left', required: false, hint: '90° left profile' },
+  { view: 'right', label: 'Right', required: false, hint: '90° right profile' },
+  { view: 'back', label: 'Back', required: false, hint: '180° rear angle' },
+];
+
+const TEXT_STYLE_PRESETS = [
+  { id: '', label: 'Default' },
+  { id: 'Product Photography', label: 'Product Photo' },
+  { id: 'Realistic PBR', label: 'Realistic PBR' },
+  { id: 'Stylized Game Asset', label: 'Stylized' },
+  { id: '3D Printable Matte Clay', label: 'Printable Clay' },
+  { id: 'Precision Mechanical CAD', label: 'Mechanical CAD' },
+];
 
 type UploadWorkspaceProps = {
   inputMode: InputMode;
@@ -12,13 +33,14 @@ type UploadWorkspaceProps = {
   onEngineChange: (engine: GenerationEngineChoice) => void;
   file?: File;
   previewUrl: string;
-  multiFiles: File[];
-  multiViews: MultiImageView[];
+  multiSlots: Partial<Record<MultiImageView, File>>;
   prompt: string;
   onPromptChange: (prompt: string) => void;
+  stylePreset: string;
+  onStylePresetChange: (preset: string) => void;
   onPickSingle: (file?: File) => void;
-  onPickMulti: (files: FileList | null) => void;
-  onMultiViewChange: (index: number, view: MultiImageView) => void;
+  onPickMultiSlot: (view: MultiImageView, file?: File) => void;
+  onClearMultiSlot: (view: MultiImageView) => void;
   selectedSample: SampleProject;
   onSelectSample: (sample: SampleProject) => void;
   usingSample: boolean;
@@ -37,13 +59,14 @@ export default function UploadWorkspace({
   onEngineChange,
   file,
   previewUrl,
-  multiFiles,
-  multiViews,
+  multiSlots,
   prompt,
   onPromptChange,
+  stylePreset,
+  onStylePresetChange,
   onPickSingle,
-  onPickMulti,
-  onMultiViewChange,
+  onPickMultiSlot,
+  onClearMultiSlot,
   selectedSample,
   onSelectSample,
   usingSample,
@@ -55,28 +78,53 @@ export default function UploadWorkspace({
   onCancelUpload,
 }: UploadWorkspaceProps) {
   const [dragging, setDragging] = useState(false);
+  const [slotUrls, setSlotUrls] = useState<Partial<Record<MultiImageView, string>>>({});
+
+  useEffect(() => {
+    const nextUrls: Partial<Record<MultiImageView, string>> = {};
+    const toRevoke: string[] = [];
+    for (const slot of MULTI_VIEW_SLOTS) {
+      const slotFile = multiSlots[slot.view];
+      if (slotFile) {
+        const objectUrl = URL.createObjectURL(slotFile);
+        nextUrls[slot.view] = objectUrl;
+        toRevoke.push(objectUrl);
+      }
+    }
+    setSlotUrls(nextUrls);
+    return () => {
+      for (const url of toRevoke) URL.revokeObjectURL(url);
+    };
+  }, [multiSlots]);
+
+  const filledMultiCount = MULTI_VIEW_SLOTS.filter((s) => Boolean(multiSlots[s.view])).length;
+  const hasRequiredFront = Boolean(multiSlots.front);
 
   const activeFileName = file
     ? file.name
-    : inputMode === 'multi' && multiFiles.length
-      ? `${multiFiles.length} angle images`
+    : inputMode === 'multi' && filledMultiCount
+      ? `${filledMultiCount} angle images`
       : inputMode === 'text'
         ? 'text-prompt.txt'
         : selectedSample.fileName;
 
   const activeFileMeta = file
     ? `${file.type === 'image/png' ? 'PNG' : 'JPG'}  ·  ${(file.size / (1024 * 1024)).toFixed(1)} MB`
-    : inputMode === 'multi' && multiFiles.length
-      ? `${multiFiles.length} files  ·  Multi-view`
+    : inputMode === 'multi' && filledMultiCount
+      ? `${filledMultiCount} angles  ·  Multi-View PBR`
       : inputMode === 'text'
-        ? `${prompt.trim().length} chars  ·  Text-to-3D`
+        ? `${prompt.trim().length} chars${stylePreset ? `  ·  ${stylePreset}` : '  ·  Text-to-3D'}`
         : selectedSample.fileInfo;
 
   const activePreviewImage =
     inputMode === 'single'
       ? previewUrl || selectedSample.image
-      : inputMode === 'multi' && multiFiles[0]
-        ? previewUrl || selectedSample.image
+      : inputMode === 'multi'
+        ? slotUrls.front ||
+          slotUrls.left ||
+          slotUrls.right ||
+          slotUrls.back ||
+          selectedSample.image
         : selectedSample.image;
 
   const detectedLabel =
@@ -85,9 +133,9 @@ export default function UploadWorkspace({
         ? '✓ Prompt validated'
         : 'Enter a description'
       : inputMode === 'multi'
-        ? multiFiles.length >= 2
-          ? `✓ ${multiFiles.length} angles ready`
-          : 'Select 2–4 angles'
+        ? hasRequiredFront && filledMultiCount >= 2
+          ? `✓ ${filledMultiCount} angles ready`
+          : 'Front + 1–3 angles required'
         : file
           ? '✓ Image validated'
           : `✓ ${selectedSample.name.replace(/\s+model$/i, '')} detected`;
@@ -98,7 +146,7 @@ export default function UploadWorkspace({
       ? Boolean(file) || usingSample
       : inputMode === 'text'
         ? prompt.trim().length >= 4
-        : multiFiles.length >= 2);
+        : hasRequiredFront && filledMultiCount >= 2);
 
   return (
     <>
@@ -168,7 +216,7 @@ export default function UploadWorkspace({
               onClick={() => onInputModeChange('multi')}
             >
               <Images size={14} />
-              <span>Multi-image</span>
+              <span>Multi-View (2–4 Angles)</span>
             </button>
           </div>
         </div>
@@ -214,7 +262,10 @@ export default function UploadWorkspace({
 
             {inputMode === 'text' && (
               <div className="ws-card">
-                <h2 className="ws-card-title">Describe your 3D model</h2>
+                <div className="ws-kv-row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <h2 className="ws-card-title">Describe your 3D model</h2>
+                  <span className="t2s-pill-accent">Tripo v3.5 PBR</span>
+                </div>
                 <textarea
                   className="ws-textarea"
                   maxLength={1000}
@@ -228,64 +279,176 @@ export default function UploadWorkspace({
                   </span>
                   <span className="ws-kv-val">{prompt.length} / 1000</span>
                 </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
+                  <span className="ws-kv-label" style={{ fontSize: 12, fontWeight: 600 }}>
+                    Optional style preset
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {TEXT_STYLE_PRESETS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        className={`upload-tab-btn ${stylePreset === preset.id ? 'is-active' : ''}`}
+                        style={{ padding: '6px 11px', fontSize: 12 }}
+                        onClick={() => onStylePresetChange(preset.id)}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
 
             {inputMode === 'multi' && (
               <div className="ws-card">
-                <label className="upload-dropzone" style={{ minHeight: 210 }}>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png"
-                    multiple
-                    onChange={(e) => onPickMulti(e.target.files)}
-                  />
-                  <img
-                    src={figmaSvgs.uploadCloud}
-                    alt=""
-                    width={44}
-                    height={44}
-                    style={{ width: 44, height: 44, display: 'block' }}
-                  />
-                  <h2 className="upload-dropzone-title">
-                    {multiFiles.length
-                      ? `${multiFiles.length} angle images selected`
-                      : 'Add 2–4 photos of one object'}
-                  </h2>
-                  <p className="upload-dropzone-sub">
-                    Include a front view and distinct side/back angles.
-                  </p>
-                  <span className="t2s-btn-lime">↑ &nbsp;Select angle photos</span>
-                </label>
-
-                {multiFiles.length > 0 && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {multiFiles.map((img, index) => (
-                      <div className="ws-kv-row" key={`${img.name}-${index}`}>
-                        <span
-                          className="ws-kv-label"
-                          style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                        >
-                          {img.name}
-                        </span>
-                        <select
-                          aria-label={`Angle for ${img.name}`}
-                          className="ws-select"
-                          style={{ width: 120, padding: '6px 8px', fontSize: 12 }}
-                          value={multiViews[index]}
-                          onChange={(e) =>
-                            onMultiViewChange(index, e.target.value as MultiImageView)
-                          }
-                        >
-                          <option value="front">Front</option>
-                          <option value="left">Left</option>
-                          <option value="back">Back</option>
-                          <option value="right">Right</option>
-                        </select>
-                      </div>
-                    ))}
+                <div className="ws-kv-row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <div>
+                    <h2 className="ws-card-title">4-Angle Multi-View Upload</h2>
+                    <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--color-muted)' }}>
+                      Upload 2–4 photos of one object from consistent angles (Front is required).
+                    </p>
                   </div>
-                )}
+                  <span className="t2s-pill-accent">
+                    {filledMultiCount} / 4 angles
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                    gap: 12,
+                  }}
+                >
+                  {MULTI_VIEW_SLOTS.map((slot) => {
+                    const slotFile = multiSlots[slot.view];
+                    const thumbUrl = slotUrls[slot.view];
+                    return (
+                      <div
+                        key={slot.view}
+                        style={{
+                          position: 'relative',
+                          borderRadius: 14,
+                          border: slotFile
+                            ? '1px solid var(--color-accent)'
+                            : '1px dashed var(--color-line)',
+                          background: 'var(--color-raised)',
+                          backdropFilter: 'blur(14px)',
+                          padding: 12,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                          minHeight: 170,
+                        }}
+                      >
+                        <div className="ws-kv-row ws-kv-row-sm">
+                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-text)' }}>
+                            {slot.label}
+                          </span>
+                          {slot.required ? (
+                            <span
+                              style={{
+                                fontSize: 10,
+                                fontWeight: 700,
+                                padding: '2px 7px',
+                                borderRadius: 999,
+                                background: 'rgba(167, 239, 89, 0.16)',
+                                color: 'var(--color-accent)',
+                              }}
+                            >
+                              Required
+                            </span>
+                          ) : (
+                            <span style={{ fontSize: 10, color: 'var(--color-muted)' }}>Optional</span>
+                          )}
+                        </div>
+
+                        {slotFile && thumbUrl ? (
+                          <>
+                            <div
+                              style={{
+                                height: 84,
+                                borderRadius: 10,
+                                overflow: 'hidden',
+                                background: 'rgba(0, 0, 0, 0.25)',
+                                display: 'grid',
+                                placeItems: 'center',
+                              }}
+                            >
+                              <img
+                                src={thumbUrl}
+                                alt={`${slot.label} view preview`}
+                                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                              />
+                            </div>
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 6,
+                              }}
+                            >
+                              <span
+                                style={{
+                                  fontSize: 11,
+                                  color: 'var(--color-muted)',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                                title={slotFile.name}
+                              >
+                                {slotFile.name}
+                              </span>
+                              <button
+                                type="button"
+                                className="t2s-btn-raised t2s-btn-sm"
+                                style={{ padding: '3px 6px' }}
+                                aria-label={`Remove ${slot.label} image`}
+                                onClick={() => onClearMultiSlot(slot.view)}
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <label
+                            style={{
+                              flex: 1,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 6,
+                              cursor: 'pointer',
+                              textAlign: 'center',
+                              padding: '8px 4px',
+                            }}
+                          >
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png"
+                              style={{ display: 'none' }}
+                              onChange={(e) => {
+                                onPickMultiSlot(slot.view, e.target.files?.[0]);
+                                e.target.value = '';
+                              }}
+                            />
+                            <Upload size={18} style={{ color: 'var(--color-accent)' }} />
+                            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text)' }}>
+                              Upload {slot.label}
+                            </span>
+                            <span style={{ fontSize: 11, color: 'var(--color-muted)' }}>
+                              {slot.hint}
+                            </span>
+                          </label>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
 

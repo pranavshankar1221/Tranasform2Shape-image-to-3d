@@ -66,10 +66,14 @@ export async function createJob(
   return response.json();
 }
 
-export async function createTextJob(prompt: string): Promise<{ jobId: string; status: JobStatus }> {
+export async function createTextJob(
+  prompt: string,
+  stylePreset?: string
+): Promise<{ jobId: string; status: JobStatus }> {
   const form = new FormData();
   form.append('mode', 'text_to_3d');
   form.append('prompt', prompt);
+  if (stylePreset) form.append('stylePreset', stylePreset);
   const response = await fetch(`${API_URL}/api/jobs`, {
     method: 'POST',
     headers: await authHeaders(),
@@ -115,12 +119,13 @@ export async function sendToOctoPrint(
   jobId: string,
   octoprintUrl: string,
   apiKey: string,
-  dimensions: { length: string; width: string; height: string }
+  dimensions: { length: string; width: string; height: string },
+  startPrint = false
 ): Promise<{ message: string }> {
-  const response = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(jobId)}/printer/octoprint`, {
+  const response = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(jobId)}/print`, {
     method: 'POST',
     headers: await authHeaders({ 'content-type': 'application/json' }),
-    body: JSON.stringify({ octoprintUrl, apiKey, ...dimensions }),
+    body: JSON.stringify({ octoprintUrl, apiKey, startPrint, ...dimensions }),
   });
   if (!response.ok) return readError(response);
   return response.json();

@@ -98,9 +98,9 @@ export default function App() {
   const [inputMode, setInputMode] = useState<InputMode>('single');
   const [file, setFile] = useState<File>();
   const [previewUrl, setPreviewUrl] = useState('');
-  const [multiFiles, setMultiFiles] = useState<File[]>([]);
-  const [multiViews, setMultiViews] = useState<MultiImageView[]>([]);
+  const [multiSlots, setMultiSlots] = useState<Partial<Record<MultiImageView, File>>>({});
   const [prompt, setPrompt] = useState('');
+  const [stylePreset, setStylePreset] = useState('');
   const [selectedSample, setSelectedSample] = useState<SampleProject>(SAMPLE_PROJECTS[0]);
   const [usingSample, setUsingSample] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState(false);
@@ -138,6 +138,7 @@ export default function App() {
   const [printerOpen, setPrinterOpen] = useState(false);
   const [printerUrl, setPrinterUrl] = useState('');
   const [printerKey, setPrinterKey] = useState('');
+  const [printerStartNow, setPrinterStartNow] = useState(false);
   const [printerBusy, setPrinterBusy] = useState(false);
   const [printerMessage, setPrinterMessage] = useState('');
 
@@ -313,27 +314,30 @@ export default function App() {
     setJobId('');
   };
 
-  const pickMulti = (candidates: FileList | null) => {
-    if (!candidates) return;
-    const added = Array.from(candidates);
-    if (added.some((c) => !['image/jpeg', 'image/png'].includes(c.type))) {
-      setError('Choose JPG or PNG images for every angle.');
+  const pickMultiSlot = (view: MultiImageView, candidate?: File) => {
+    if (!candidate) return;
+    if (!['image/jpeg', 'image/png'].includes(candidate.type)) {
+      setError('Choose a JPG or PNG image for each angle slot.');
       return;
     }
-    if (added.some((c) => c.size > 12 * 1024 * 1024)) {
-      setError('Each image must be 12 MB or smaller.');
-      return;
-    }
-    if (added.length < 2 || added.length > 4) {
-      setError('Choose between 2 and 4 angle images.');
+    if (candidate.size > 12 * 1024 * 1024) {
+      setError('Each angle image must be 12 MB or smaller.');
       return;
     }
     setError('');
-    setMultiFiles(added);
-    setMultiViews(added.map((_, idx) => (['front', 'left', 'back', 'right'] as MultiImageView[])[idx]));
+    setMultiSlots((curr) => ({ ...curr, [view]: candidate }));
     setUsingSample(false);
     setJob(undefined);
     setJobId('');
+  };
+
+  const clearMultiSlot = (view: MultiImageView) => {
+    setError('');
+    setMultiSlots((curr) => {
+      const next = { ...curr };
+      delete next[view];
+      return next;
+    });
   };
 
   const selectSample = (sample: SampleProject) => {
@@ -381,14 +385,13 @@ export default function App() {
       setError('Add a description of at least 4 characters.');
       return;
     }
-    if (
-      inputMode === 'multi' &&
-      (multiFiles.length < 2 ||
-        multiFiles.length > 4 ||
-        !multiViews.includes('front') ||
-        new Set(multiViews).size !== multiViews.length)
-    ) {
-      setError('Choose 2 to 4 views, including a front view.');
+    const orderedMultiViews: MultiImageView[] = ['front', 'left', 'right', 'back'];
+    const multiPayload = orderedMultiViews
+      .filter((view): view is MultiImageView => Boolean(multiSlots[view]))
+      .map((view) => ({ file: multiSlots[view]!, view }));
+
+    if (inputMode === 'multi' && (!multiSlots.front || multiPayload.length < 2)) {
+      setError('Add a Front image plus at least 1 additional angle (Left, Right, or Back).');
       return;
     }
     if (inputMode === 'single' && !file) {
@@ -403,15 +406,13 @@ export default function App() {
     try {
       const created =
         inputMode === 'text'
-          ? await createTextJob(prompt.trim())
+          ? await createTextJob(prompt.trim(), stylePreset || undefined)
           : inputMode === 'multi'
-            ? await createMultiImageJob(
-                multiFiles.map((image, index) => ({ file: image, view: multiViews[index] }))
-              )
+            ? await createMultiImageJob(multiPayload)
             : await createJob(file!, engine === 'studio' ? 'tripo_api_v3' : 'triposr_colab');
 
       setUploadProgress(100);
-      if (inputMode === 'multi') setFile(multiFiles[0]);
+      if (inputMode === 'multi') setFile(multiSlots.front ?? multiPayload[0]?.file);
       else if (inputMode === 'text') setFile(undefined);
 
       setUsingSample(false);
@@ -460,7 +461,13 @@ export default function App() {
     setPrinterBusy(true);
     setPrinterMessage('');
     try {
-      const result = await sendToOctoPrint(job.jobId, printerUrl.trim(), printerKey.trim(), recognitionDraft);
+      const result = await sendToOctoPrint(
+        job.jobId,
+        printerUrl.trim(),
+        printerKey.trim(),
+        recognitionDraft,
+        printerStartNow
+      );
       setPrinterMessage(result.message);
       setPrinterKey('');
     } catch (cause) {
@@ -590,15 +597,14 @@ export default function App() {
               onEngineChange={setEngine}
               file={file}
               previewUrl={previewUrl}
-              multiFiles={multiFiles}
-              multiViews={multiViews}
+              multiSlots={multiSlots}
               prompt={prompt}
               onPromptChange={setPrompt}
+              stylePreset={stylePreset}
+              onStylePresetChange={setStylePreset}
               onPickSingle={pickSingle}
-              onPickMulti={pickMulti}
-              onMultiViewChange={(idx, view) =>
-                setMultiViews((curr) => curr.map((v, i) => (i === idx ? view : v)))
-              }
+              onPickMultiSlot={pickMultiSlot}
+              onClearMultiSlot={clearMultiSlot}
               selectedSample={selectedSample}
               onSelectSample={selectSample}
               usingSample={usingSample}
@@ -829,8 +835,32 @@ export default function App() {
                   autoComplete="off"
                 />
               </label>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  padding: '9px 12px',
+                  borderRadius: 10,
+                  background: 'var(--color-raised)',
+                  border: '1px solid var(--color-line)',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                <span>Start print immediately after upload</span>
+                <input
+                  type="checkbox"
+                  checked={printerStartNow}
+                  onChange={(e) => setPrinterStartNow(e.target.checked)}
+                />
+              </label>
               <p style={{ fontSize: 11, color: 'var(--color-warn)' }}>
-                Sent through your API server · Key is not saved · Printing will not start
+                {printerStartNow
+                  ? 'Sent through your API server · Key is not saved · Print starts immediately'
+                  : 'Sent through your API server · Key is not saved · Printing will not start'}
               </p>
               {printerMessage && (
                 <p style={{ fontSize: 12, color: 'var(--color-accent)' }} role="status">
