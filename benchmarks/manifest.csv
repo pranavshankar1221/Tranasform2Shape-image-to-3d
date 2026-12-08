@@ -1,0 +1,9 @@
+id,object_name,category,lighting,background,notes
+01,matte_sneaker,footwear,soft_daylight,plain_table,Primary hero test object
+02,ceramic_mug,drinkware,soft_indoor,desk,Handle geometry check
+03,water_bottle,container,even_indoor,plain_wall,Cylindrical symmetry check
+04,desk_toy,figurine,soft_daylight,plain_table,Multi-part silhouette check
+05,headphones,electronics,soft_indoor,desk,Thin headband geometry check
+06,potted_plant,decor,natural_light,table,Organic shape check
+07,wooden_chair,furniture,even_indoor,floor,Thin legs check
+08,chrome_kettle,kitchenware,bright_indoor,counter,Reflective surface failure case

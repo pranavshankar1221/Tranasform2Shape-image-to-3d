@@ -66,23 +66,28 @@ def preprocess_image(source_bytes: bytes, work_dir: str) -> PreprocessResult:
     session = _get_rembg_session()
     cutout = rembg.remove(oriented, session=session).convert("RGBA")
 
-    cutout_path = os.path.join(work_dir, "cutout.png")
-    cutout.save(cutout_path, format="PNG")
-
     rgba_np = np.array(cutout)
     warnings = _compute_warnings(rgba_np[:, :, :3], rgba_np[:, :, 3])
 
-    # Center at 85% foreground ratio on 50% gray (127, 127, 127) for TripoSR --no-remove-bg
+    # Crop to object bounds and pad onto a square transparent canvas with ~15% margin
     bbox = cutout.getbbox()
     if bbox:
         cropped = cutout.crop(bbox)
         cw, ch = cropped.size
         side = max(int(max(cw, ch) / 0.85), 1)
-        canvas = Image.new("RGBA", (side, side), (127, 127, 127, 255))
-        canvas.paste(cropped, ((side - cw) // 2, (side - ch) // 2), cropped)
-        prepped_rgb = canvas.convert("RGB")
+        padded_cutout = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+        offset = ((side - cw) // 2, (side - ch) // 2)
+        padded_cutout.paste(cropped, offset, cropped)
     else:
-        prepped_rgb = cutout.convert("RGB")
+        padded_cutout = cutout
+
+    cutout_path = os.path.join(work_dir, "cutout.png")
+    padded_cutout.save(cutout_path, format="PNG")
+
+    # Composite onto 50% gray (127, 127, 127) for TripoSR --no-remove-bg
+    gray_bg = Image.new("RGBA", padded_cutout.size, (127, 127, 127, 255))
+    gray_bg.paste(padded_cutout, (0, 0), padded_cutout)
+    prepped_rgb = gray_bg.convert("RGB")
 
     prepped_path = os.path.join(work_dir, "prepped_input.png")
     prepped_rgb.save(prepped_path, format="PNG")
