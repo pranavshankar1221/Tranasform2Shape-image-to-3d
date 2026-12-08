@@ -7,14 +7,71 @@ import { removeAsset, signedAssetUrl, uploadSource, downloadAsset } from '../ser
 import { startTripoGeneration, scheduleColabFallback } from '../services/tripoApi.js';
 import { scaleStlToDimensions } from '../services/stlScale.js';
 import { uploadStlToOctoPrint } from '../services/octoprint.js';
+import { requireFirebaseAuth, type AuthenticatedRequest } from '../middleware/firebaseAuth.js';
 
 export const jobsRouter = Router();
+jobsRouter.use(requireFirebaseAuth);
+
+function canAccessJob(jobUserId: string | null | undefined, requestUserId: string | undefined): boolean {
+  if (!requestUserId) return false;
+  if (!jobUserId) return requestUserId === 'local-dev-user';
+  return jobUserId === requestUserId;
+}
+
+function serializeJobSummary(
+  job: {
+    _id: { toString(): string };
+    status: string;
+    mode: string;
+    engine: string;
+    prompt?: string | null;
+    multiImageViews?: string[];
+    recognition?: unknown;
+    warnings?: string[];
+    meshReport?: unknown;
+    error?: string | null;
+    createdAt: Date;
+  },
+  assets: Record<string, string | undefined>
+) {
+  return {
+    jobId: job._id.toString(),
+    status: job.status,
+    mode: job.mode,
+    engine: job.engine,
+    prompt: job.prompt,
+    multiImageViews: job.multiImageViews,
+    recognition: job.recognition,
+    warnings: job.warnings ?? [],
+    meshReport: job.meshReport,
+    assets,
+    error: job.error,
+    createdAt: job.createdAt,
+  };
+}
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 4 }, fileFilter: (_req, file, done) => {
   if (['image/jpeg', 'image/png'].includes(file.mimetype)) done(null, true);
   else done(null, false);
 } });
 
-jobsRouter.post('/', upload.any(), async (req, res, next) => {
+jobsRouter.get('/', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const jobs = await Job.find({ userId: req.userId }).sort({ createdAt: -1 }).limit(50).lean();
+    const payload = await Promise.all(
+      jobs.map(async (job) => {
+        const assets: Record<string, string | undefined> = {};
+        for (const key of ['sourceKey', 'glbKey', 'objZipKey', 'stlKey', 'repairedStlKey'] as const) {
+          const storageKey = job.assets?.[key];
+          if (storageKey) assets[key.replace('Key', 'Url')] = await signedAssetUrl(storageKey);
+        }
+        return serializeJobSummary(job, assets);
+      })
+    );
+    res.json({ jobs: payload });
+  } catch (error) { next(error); }
+});
+
+jobsRouter.post('/', upload.any(), async (req: AuthenticatedRequest, res, next) => {
   const uploadedKeys: string[] = [];
   let jobSaved = false;
   try {
@@ -47,7 +104,7 @@ jobsRouter.post('/', upload.any(), async (req, res, next) => {
       }
     }
     const engine = mode === 'single_image' && req.body.engine !== 'tripo_api_v3' ? 'triposr_colab' : 'tripo_api_v3';
-    const job = new Job({ mode, engine, status: 'QUEUED', assets: {}, ...(mode === 'text_to_3d' ? { prompt } : {}), ...(mode === 'multi_image' ? { multiImageViews: views } : {}) });
+    const job = new Job({ userId: req.userId, mode, engine, status: 'QUEUED', assets: {}, ...(mode === 'text_to_3d' ? { prompt } : {}), ...(mode === 'multi_image' ? { multiImageViews: views } : {}) });
     const sourceKeys: string[] = [];
     for (const file of files) {
       const key = `jobs/${job.id}/source/${randomUUID()}.${file.mimetype === 'image/png' ? 'png' : 'jpg'}`;
@@ -81,7 +138,7 @@ jobsRouter.post('/', upload.any(), async (req, res, next) => {
   }
 });
 
-jobsRouter.get('/:id/exports/repaired-stl', async (req, res, next) => {
+jobsRouter.get('/:id/exports/repaired-stl', async (req: AuthenticatedRequest, res, next) => {
   try {
     if (!/^[\da-f]{24}$/i.test(req.params.id)) { res.status(400).json({ error: 'Invalid job id.' }); return; }
     const dimensions = { length: Number(req.query.length), width: Number(req.query.width), height: Number(req.query.height) };
@@ -90,6 +147,7 @@ jobsRouter.get('/:id/exports/repaired-stl', async (req, res, next) => {
     }
     const job = await Job.findById(req.params.id).lean();
     if (!job) { res.status(404).json({ error: 'Job not found.' }); return; }
+    if (!canAccessJob(job.userId, req.userId)) { res.status(403).json({ error: 'You do not have access to this project.' }); return; }
     const repairedStlKey = job.assets?.repairedStlKey;
     if (!repairedStlKey) { res.status(409).json({ error: 'A repaired STL is not available for this job.' }); return; }
     const repairedStl = scaleStlToDimensions(await downloadAsset(repairedStlKey), dimensions);
@@ -99,7 +157,7 @@ jobsRouter.get('/:id/exports/repaired-stl', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-jobsRouter.post('/:id/printer/octoprint', async (req, res, next) => {
+jobsRouter.post('/:id/printer/octoprint', async (req: AuthenticatedRequest, res, next) => {
   try {
     if (!/^[\da-f]{24}$/i.test(req.params.id)) { res.status(400).json({ error: 'Invalid job id.' }); return; }
     const { octoprintUrl, apiKey } = req.body ?? {};
@@ -112,6 +170,7 @@ jobsRouter.post('/:id/printer/octoprint', async (req, res, next) => {
     }
     const job = await Job.findById(req.params.id).lean();
     if (!job) { res.status(404).json({ error: 'Job not found.' }); return; }
+    if (!canAccessJob(job.userId, req.userId)) { res.status(403).json({ error: 'You do not have access to this project.' }); return; }
     const stlKey = job.assets?.repairedStlKey ?? job.assets?.stlKey;
     if (!stlKey) { res.status(409).json({ error: 'An STL export is not available for this job.' }); return; }
     const scaledStl = scaleStlToDimensions(await downloadAsset(stlKey), dimensions);
@@ -125,7 +184,7 @@ jobsRouter.post('/:id/printer/octoprint', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-jobsRouter.get('/:id/exports/stl', async (req, res, next) => {
+jobsRouter.get('/:id/exports/stl', async (req: AuthenticatedRequest, res, next) => {
   try {
     if (!/^[\da-f]{24}$/i.test(req.params.id)) { res.status(400).json({ error: 'Invalid job id.' }); return; }
     const dimensions = { length: Number(req.query.length), width: Number(req.query.width), height: Number(req.query.height) };
@@ -134,6 +193,7 @@ jobsRouter.get('/:id/exports/stl', async (req, res, next) => {
     }
     const job = await Job.findById(req.params.id).lean();
     if (!job) { res.status(404).json({ error: 'Job not found.' }); return; }
+    if (!canAccessJob(job.userId, req.userId)) { res.status(403).json({ error: 'You do not have access to this project.' }); return; }
     const stlKey = job.assets?.stlKey;
     if (!stlKey) { res.status(409).json({ error: 'An STL export is not available for this job.' }); return; }
     const sourceStl = await downloadAsset(stlKey);
@@ -144,11 +204,12 @@ jobsRouter.get('/:id/exports/stl', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-jobsRouter.get('/:id/exports/:format(glb|obj-zip)', async (req, res, next) => {
+jobsRouter.get('/:id/exports/:format(glb|obj-zip)', async (req: AuthenticatedRequest, res, next) => {
   try {
     if (!/^[\da-f]{24}$/i.test(req.params.id)) { res.status(400).json({ error: 'Invalid job id.' }); return; }
     const job = await Job.findById(req.params.id).lean();
     if (!job) { res.status(404).json({ error: 'Job not found.' }); return; }
+    if (!canAccessJob(job.userId, req.userId)) { res.status(403).json({ error: 'You do not have access to this project.' }); return; }
     const format = req.params.format;
     const assetKey = format === 'glb' ? job.assets?.glbKey : job.assets?.objZipKey;
     if (!assetKey) { res.status(409).json({ error: `${format === 'glb' ? 'GLB' : 'OBJ package'} export is not available for this job.` }); return; }
@@ -159,11 +220,35 @@ jobsRouter.get('/:id/exports/:format(glb|obj-zip)', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-jobsRouter.get('/:id', async (req, res, next) => {
+jobsRouter.delete('/:id', async (req: AuthenticatedRequest, res, next) => {
   try {
     if (!/^[\da-f]{24}$/i.test(req.params.id)) { res.status(400).json({ error: 'Invalid job id.' }); return; }
     const job = await Job.findById(req.params.id).lean();
     if (!job) { res.status(404).json({ error: 'Job not found.' }); return; }
+    if (!canAccessJob(job.userId, req.userId)) { res.status(403).json({ error: 'You do not have access to this project.' }); return; }
+    const keysToRemove = new Set<string>(
+      [
+        job.assets?.sourceKey,
+        ...(job.assets?.sourceKeys ?? []),
+        job.assets?.cutoutKey,
+        job.assets?.glbKey,
+        job.assets?.objZipKey,
+        job.assets?.stlKey,
+        job.assets?.repairedStlKey,
+      ].filter((key): key is string => typeof key === 'string' && key.length > 0)
+    );
+    await Promise.all([...keysToRemove].map((key) => removeAsset(key).catch(() => undefined)));
+    await Job.deleteOne({ _id: job._id });
+    res.json({ deleted: true, jobId: req.params.id });
+  } catch (error) { next(error); }
+});
+
+jobsRouter.get('/:id', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    if (!/^[\da-f]{24}$/i.test(req.params.id)) { res.status(400).json({ error: 'Invalid job id.' }); return; }
+    const job = await Job.findById(req.params.id).lean();
+    if (!job) { res.status(404).json({ error: 'Job not found.' }); return; }
+    if (!canAccessJob(job.userId, req.userId)) { res.status(403).json({ error: 'You do not have access to this project.' }); return; }
     let meshReport = job.meshReport;
     if (meshReport && !meshReport.aiSummary) {
       // Mongoose lean results preserve nullable schema values, while the AI

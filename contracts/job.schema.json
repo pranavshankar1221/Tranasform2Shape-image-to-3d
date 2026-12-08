@@ -6,6 +6,7 @@
   "required": ["_id", "mode", "engine", "status", "createdAt", "assets", "warnings"],
   "properties": {
     "_id": { "type": "string" },
+    "userId": { "type": "string" },
     "mode": { "type": "string", "enum": ["single_image", "multi_image", "text_to_3d"] },
     "engine": { "type": "string", "enum": ["triposr_colab", "tripo_api_v3"] },
     "status": { "type": "string", "enum": ["QUEUED", "PREPROCESSING", "RECONSTRUCTING", "EXPORTING", "READY", "FAILED"] },
