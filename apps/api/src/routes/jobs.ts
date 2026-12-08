@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Router } from 'express';
+import { Router, type NextFunction, type Response } from 'express';
 import multer from 'multer';
 import { Job } from '../models/Job.js';
 import { recognizeObject, summarizeMeshReadiness, type Recognition } from '../services/aiAssistant.js';
@@ -77,8 +77,10 @@ jobsRouter.post('/', upload.any(), async (req: AuthenticatedRequest, res, next) 
   try {
     const files = (req.files ?? []) as Express.Multer.File[];
     const mode = req.body.mode === 'text_to_3d' || req.body.mode === 'multi_image' ? req.body.mode : 'single_image';
-    const prompt = typeof req.body.prompt === 'string' ? req.body.prompt.trim() : '';
-    if (mode === 'text_to_3d' && (prompt.length < 4 || prompt.length > 1000)) {
+    const rawPrompt = typeof req.body.prompt === 'string' ? req.body.prompt.trim() : '';
+    const stylePreset = typeof req.body.stylePreset === 'string' ? req.body.stylePreset.trim().slice(0, 60) : '';
+    const prompt = stylePreset && mode === 'text_to_3d' ? `${rawPrompt} (${stylePreset} style)`.slice(0, 1000) : rawPrompt;
+    if (mode === 'text_to_3d' && (rawPrompt.length < 4 || prompt.length > 1000)) {
       res.status(400).json({ error: 'Describe your model in 4 to 1000 characters.' }); return;
     }
     if (mode === 'text_to_3d' && files.length) { res.status(400).json({ error: 'Text-to-3D jobs cannot include image uploads.' }); return; }
@@ -157,10 +159,14 @@ jobsRouter.get('/:id/exports/repaired-stl', async (req: AuthenticatedRequest, re
   } catch (error) { next(error); }
 });
 
-jobsRouter.post('/:id/printer/octoprint', async (req: AuthenticatedRequest, res, next) => {
+async function handleOctoPrintUpload(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
   try {
     if (!/^[\da-f]{24}$/i.test(req.params.id)) { res.status(400).json({ error: 'Invalid job id.' }); return; }
-    const { octoprintUrl, apiKey } = req.body ?? {};
+    const { octoprintUrl, apiKey, startPrint } = req.body ?? {};
     if (typeof octoprintUrl !== 'string' || typeof apiKey !== 'string') {
       res.status(400).json({ error: 'Enter your OctoPrint URL and API key.' }); return;
     }
@@ -174,15 +180,31 @@ jobsRouter.post('/:id/printer/octoprint', async (req: AuthenticatedRequest, res,
     const stlKey = job.assets?.repairedStlKey ?? job.assets?.stlKey;
     if (!stlKey) { res.status(409).json({ error: 'An STL export is not available for this job.' }); return; }
     const scaledStl = scaleStlToDimensions(await downloadAsset(stlKey), dimensions);
+    const shouldStart = startPrint === true;
     let result: unknown;
-    try { result = await uploadStlToOctoPrint(octoprintUrl, apiKey, `transform2shape-${job._id.toString()}.stl`, scaledStl); }
-    catch (error) {
+    try {
+      result = await uploadStlToOctoPrint(
+        octoprintUrl,
+        apiKey,
+        `transform2shape-${job._id.toString()}.stl`,
+        scaledStl,
+        shouldStart
+      );
+    } catch (error) {
       res.status(502).json({ error: error instanceof Error ? error.message : 'The OctoPrint upload failed.' });
       return;
     }
-    res.status(201).json({ message: 'STL uploaded to OctoPrint local files. Printing was not started.', result });
+    res.status(201).json({
+      message: shouldStart
+        ? 'STL uploaded to OctoPrint local files and print job started.'
+        : 'STL uploaded to OctoPrint local files. Printing was not started.',
+      result,
+    });
   } catch (error) { next(error); }
-});
+}
+
+jobsRouter.post('/:id/print', handleOctoPrintUpload);
+jobsRouter.post('/:id/printer/octoprint', handleOctoPrintUpload);
 
 jobsRouter.get('/:id/exports/stl', async (req: AuthenticatedRequest, res, next) => {
   try {

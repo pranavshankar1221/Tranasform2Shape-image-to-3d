@@ -29,7 +29,13 @@ function safeFilename(name: string): string {
   return name.replace(/[^\w.-]/g, '_').slice(0, 100) || 'transform2shape-repaired.stl';
 }
 
-export async function uploadStlToOctoPrint(baseUrl: string, apiKey: string, filename: string, stl: Buffer): Promise<unknown> {
+export async function uploadStlToOctoPrint(
+  baseUrl: string,
+  apiKey: string,
+  filename: string,
+  stl: Buffer,
+  startPrint = false
+): Promise<unknown> {
   let target: URL;
   try { target = new URL(baseUrl); } catch { throw new Error('Enter a valid OctoPrint URL, such as http://octopi.local.'); }
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.search || target.hash) {
@@ -49,7 +55,10 @@ export async function uploadStlToOctoPrint(baseUrl: string, apiKey: string, file
   const boundary = `----Transform2Shape${randomUUID().replace(/-/g, '')}`;
   const fileName = safeFilename(filename);
   const fileHeader = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName}"\r\nContent-Type: model/stl\r\n\r\n`);
-  const tail = Buffer.from(`\r\n--${boundary}\r\nContent-Disposition: form-data; name="select"\r\n\r\nfalse\r\n--${boundary}\r\nContent-Disposition: form-data; name="print"\r\n\r\nfalse\r\n--${boundary}--\r\n`);
+  const printFlag = startPrint ? 'true' : 'false';
+  const tail = Buffer.from(
+    `\r\n--${boundary}\r\nContent-Disposition: form-data; name="select"\r\n\r\n${printFlag}\r\n--${boundary}\r\nContent-Disposition: form-data; name="print"\r\n\r\n${printFlag}\r\n--${boundary}--\r\n`
+  );
   const body = Buffer.concat([fileHeader, stl, tail]);
 
   const transport = target.protocol === 'https:' ? https : http;
