@@ -1,7 +1,11 @@
+import math
 import os
 import zipfile
 import trimesh
 from PIL import Image, ImageEnhance, ImageFilter
+
+# TripoSR outputs meshes with the vertical axis along +X; rotate +90 deg around Z so +X becomes +Y (glTF/Three.js up)
+_UPRIGHT_TRANSFORM = trimesh.transformations.rotation_matrix(math.pi / 2.0, [0.0, 0.0, 1.0])
 
 
 def _repair_mesh_copy(obj_path: str) -> tuple[trimesh.Trimesh, dict[str, bool | int]]:
@@ -51,6 +55,7 @@ def export_assets(
 
     # 1. Export real binary GLB with aligned UV texture + subtle color/contrast enhancement
     mesh = trimesh.load(obj_path, force="mesh")
+    mesh.apply_transform(_UPRIGHT_TRANSFORM)
     if texture_path and os.path.isfile(texture_path):
         tex_img = Image.open(texture_path).convert("RGBA")
         tex_img = tex_img.filter(ImageFilter.UnsharpMask(radius=1.2, percent=110, threshold=2))
@@ -83,10 +88,12 @@ def export_assets(
 
     # 3. Export raw geometry-only STL from a separate copy
     stl_mesh = trimesh.load(obj_path, force="mesh")
+    stl_mesh.apply_transform(_UPRIGHT_TRANSFORM)
     stl_mesh.export(stl_path)
 
     # 4. Export automatically repaired STL from a separate copy (leaving GLB untouched)
     repaired_mesh, _ = _repair_mesh_copy(obj_path)
+    repaired_mesh.apply_transform(_UPRIGHT_TRANSFORM)
     repaired_mesh.export(repaired_stl_path)
 
     return {
