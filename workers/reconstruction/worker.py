@@ -15,6 +15,7 @@ from pipeline.preprocess import preprocess_image
 from pipeline.reconstruct import (
     reconstruct_nvidia_text,
     reconstruct_obj,
+    reconstruct_text_via_flux,
     reconstruct_trellis_multi,
     reconstruct_trellis_single,
 )
@@ -246,10 +247,10 @@ def _process_text_to_3d(
     jobs_col,
     lease_seconds: int,
     nvidia_api_key: str,
+    hf_token: str,
+    triposr_dir: str,
+    chunk_size: int,
 ) -> tuple[dict, dict[str, str]]:
-    if not nvidia_api_key:
-        raise RuntimeError("NVIDIA_API_KEY is required for text_to_3d generation.")
-
     job_oid = job["_id"]
     prompt = (job.get("prompt") or "").strip()
     if not prompt:
@@ -261,18 +262,55 @@ def _process_text_to_3d(
         {"$set": {"status": "RECONSTRUCTING", "workerLease.expiresAt": now + timedelta(seconds=lease_seconds), "updatedAt": now}},
     )
 
-    print(f"[{job_id}] Running NVIDIA NIM microsoft/trellis for prompt: '{prompt[:77]}'")
     raw_glb_path = os.path.join(work_dir, "nvidia_text3d.glb")
-    reconstruct_nvidia_text(prompt, raw_glb_path, nvidia_api_key)
+    if nvidia_api_key:
+        try:
+            print(f"[{job_id}] Running NVIDIA NIM microsoft/trellis for prompt: '{prompt[:77]}'")
+            reconstruct_nvidia_text(prompt, raw_glb_path, nvidia_api_key)
+            now = _now_utc()
+            jobs_col.update_one(
+                {"_id": job_oid},
+                {"$set": {"status": "EXPORTING", "workerLease.expiresAt": now + timedelta(seconds=lease_seconds), "updatedAt": now}},
+            )
+            mesh_report = validate_mesh(raw_glb_path)
+            exported = export_assets_from_glb(raw_glb_path, os.path.join(work_dir, "exports"))
+            return mesh_report, exported
+        except Exception as nv_err:
+            print(f"[{job_id}] NVIDIA NIM failed ({nv_err}); falling back to FLUX -> 3D...")
 
-    now = _now_utc()
-    jobs_col.update_one(
-        {"_id": job_oid},
-        {"$set": {"status": "EXPORTING", "workerLease.expiresAt": now + timedelta(seconds=lease_seconds), "updatedAt": now}},
-    )
-    mesh_report = validate_mesh(raw_glb_path)
-    exported = export_assets_from_glb(raw_glb_path, os.path.join(work_dir, "exports"))
-    return mesh_report, exported
+    if not hf_token:
+        raise RuntimeError("Text-to-3D requires either a working NVIDIA_API_KEY or HF_TOKEN fallback.")
+
+    flux_img_path = os.path.join(work_dir, "flux_prompt.png")
+    reconstruct_text_via_flux(prompt, flux_img_path, hf_token)
+    with open(flux_img_path, "rb") as f:
+        prep = preprocess_image(f.read(), os.path.join(work_dir, "prep"))
+
+    try:
+        reconstruct_trellis_single(prep.cutout_path, raw_glb_path, hf_token)
+        now = _now_utc()
+        jobs_col.update_one(
+            {"_id": job_oid},
+            {"$set": {"status": "EXPORTING", "workerLease.expiresAt": now + timedelta(seconds=lease_seconds), "updatedAt": now}},
+        )
+        mesh_report = validate_mesh(raw_glb_path)
+        exported = export_assets_from_glb(raw_glb_path, os.path.join(work_dir, "exports"))
+        return mesh_report, exported
+    except Exception:
+        obj_path, texture_path = reconstruct_obj(
+            prep.prepped_path,
+            os.path.join(work_dir, "recon"),
+            triposr_dir=triposr_dir,
+            chunk_size=chunk_size,
+        )
+        now = _now_utc()
+        jobs_col.update_one(
+            {"_id": job_oid},
+            {"$set": {"status": "EXPORTING", "workerLease.expiresAt": now + timedelta(seconds=lease_seconds), "updatedAt": now}},
+        )
+        mesh_report = validate_mesh(obj_path)
+        exported = export_assets(obj_path, texture_path, os.path.join(work_dir, "exports"))
+        return mesh_report, exported
 
 
 def _process_job(
@@ -308,7 +346,7 @@ def _process_job(
             )
         elif mode == "text_to_3d":
             mesh_report, exported = _process_text_to_3d(
-                job, job_id, work_dir, jobs_col, lease_seconds, nvidia_api_key
+                job, job_id, work_dir, jobs_col, lease_seconds, nvidia_api_key, hf_token, triposr_dir, chunk_size
             )
         else:
             raise ValueError(f"Unsupported job mode: {mode}")

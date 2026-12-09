@@ -132,31 +132,37 @@ def reconstruct_nvidia_text(
     seed: int = 0,
 ) -> str:
     """Generate a textured .glb from a text prompt via NVIDIA NIM microsoft/trellis."""
-    clean_prompt = (prompt or "").strip()[:77]
+    import time
+
+    clean_prompt = " ".join((prompt or "").split())[:77].strip()
     if not clean_prompt:
         raise ValueError("Text prompt cannot be empty.")
 
-    res = requests.post(
-        NVIDIA_TRELLIS_URL,
-        headers={
-            "Authorization": f"Bearer {nvidia_api_key}",
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-        },
-        json={
-            "mode": "text",
-            "prompt": clean_prompt,
-            "no_texture": False,
-            "output_format": "glb",
-            "samples": 1,
-            "seed": seed,
-            "slat_cfg_scale": 3.0,
-            "ss_cfg_scale": 7.5,
-            "slat_sampling_steps": 25,
-            "ss_sampling_steps": 25,
-        },
-        timeout=180,
-    )
+    res = None
+    for attempt in range(2):
+        res = requests.post(
+            NVIDIA_TRELLIS_URL,
+            headers={
+                "Authorization": f"Bearer {nvidia_api_key}",
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            },
+            json={
+                "mode": "text",
+                "prompt": clean_prompt,
+                "output_format": "glb",
+                "no_texture": False,
+                "samples": 1,
+                "seed": seed,
+            },
+            timeout=180,
+        )
+        if res.ok or res.status_code < 500 or attempt == 1:
+            break
+        print(f"NVIDIA NIM returned {res.status_code}; retrying in 3s...")
+        time.sleep(3)
+
+    assert res is not None
     if not res.ok:
         raise RuntimeError(f"NVIDIA NIM failed ({res.status_code}): {res.text}")
 
@@ -172,6 +178,35 @@ def reconstruct_nvidia_text(
     with open(out_glb_path, "wb") as f:
         f.write(model_bytes)
     return out_glb_path
+
+
+def reconstruct_text_via_flux(
+    prompt: str,
+    out_image_path: str,
+    hf_token: str,
+) -> str:
+    """Fallback: generate a clean 3D-ready concept image via FLUX.1-schnell on Hugging Face."""
+    from gradio_client import Client
+
+    sig = inspect.signature(Client.__init__).parameters
+    auth_kwarg = {"token": hf_token} if "token" in sig else {"hf_token": hf_token}
+    client = Client("black-forest-labs/FLUX.1-schnell", **auth_kwarg)
+    styled_prompt = f"{prompt.strip()}, single isolated 3D object, centered, studio lighting, plain neutral background"
+    result = client.predict(
+        prompt=styled_prompt,
+        seed=0,
+        randomize_seed=True,
+        width=512,
+        height=512,
+        num_inference_steps=4,
+        api_name="/infer",
+    )
+    imgs = _find_files_by_ext(result, (".png", ".jpg", ".jpeg", ".webp"))
+    if not imgs:
+        raise RuntimeError(f"FLUX.1-schnell did not return an image: {result}")
+    os.makedirs(os.path.dirname(os.path.abspath(out_image_path)), exist_ok=True)
+    shutil.copy(imgs[0], out_image_path)
+    return out_image_path
 
 
 def _run_triposr(
