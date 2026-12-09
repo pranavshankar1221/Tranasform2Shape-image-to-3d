@@ -16,3 +16,5 @@ xatlas
 moderngl
 scipy
 imageio
+gradio_client
+requests

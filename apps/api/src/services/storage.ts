@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 let client: SupabaseClient | undefined;
-const bucket = process.env.SUPABASE_BUCKET ?? 'transform2shape-assets';
+const getBucket = () => process.env.SUPABASE_BUCKET ?? 'transform2shape-assets';
 
 function storage(): SupabaseClient {
   if (client) return client;
@@ -13,28 +13,28 @@ function storage(): SupabaseClient {
 }
 
 export async function uploadSource(key: string, file: Express.Multer.File): Promise<void> {
-  const { error } = await storage().storage.from(bucket).upload(key, file.buffer, { contentType: file.mimetype, upsert: false });
+  const { error } = await storage().storage.from(getBucket()).upload(key, file.buffer, { contentType: file.mimetype, upsert: false });
   if (error) throw new Error(`Could not store upload: ${error.message}`);
 }
 
 export async function uploadAsset(key: string, data: Buffer, contentType: string): Promise<void> {
-  const { error } = await storage().storage.from(bucket).upload(key, data, { contentType, upsert: true });
+  const { error } = await storage().storage.from(getBucket()).upload(key, data, { contentType, upsert: true });
   if (error) throw new Error(`Could not store generated asset: ${error.message}`);
 }
 
 export async function downloadAsset(key: string): Promise<Buffer> {
-  const { data, error } = await storage().storage.from(bucket).download(key);
+  const { data, error } = await storage().storage.from(getBucket()).download(key);
   if (error) throw new Error(`Could not download asset: ${error.message}`);
   return Buffer.from(await data.arrayBuffer());
 }
 
 export async function removeAsset(key: string): Promise<void> {
-  await storage().storage.from(bucket).remove([key]);
+  await storage().storage.from(getBucket()).remove([key]);
 }
 
 export async function signedAssetUrl(key: string): Promise<string> {
   const ttl = Number(process.env.SIGNED_URL_TTL_SECONDS ?? 900);
-  const { data, error } = await storage().storage.from(bucket).createSignedUrl(key, ttl);
+  const { data, error } = await storage().storage.from(getBucket()).createSignedUrl(key, ttl);
   if (error || !data?.signedUrl) throw new Error(`Could not create asset URL: ${error?.message ?? 'unknown error'}`);
   return data.signedUrl;
 }

@@ -10,9 +10,14 @@ from dotenv import load_dotenv
 from pymongo import MongoClient, ReturnDocument
 from supabase import create_client
 
-from pipeline.export import export_assets
+from pipeline.export import export_assets, export_assets_from_glb
 from pipeline.preprocess import preprocess_image
-from pipeline.reconstruct import reconstruct_obj
+from pipeline.reconstruct import (
+    reconstruct_nvidia_text,
+    reconstruct_obj,
+    reconstruct_trellis_multi,
+    reconstruct_trellis_single,
+)
 from pipeline.validate import validate_mesh
 
 load_dotenv()
@@ -56,7 +61,7 @@ def _claim_next_job(jobs_col, worker_id: str, lease_seconds: int):
     return jobs_col.find_one_and_update(
         {
             "status": "QUEUED",
-            "mode": "single_image",
+            "mode": {"$in": ["single_image", "multi_image", "text_to_3d"]},
             "engine": {"$ne": "tripo_api_v3"},
         },
         {
@@ -104,6 +109,172 @@ def _start_lease_heartbeat(
     return stop_event, thread
 
 
+def _process_single_image(
+    job: dict,
+    job_id: str,
+    work_dir: str,
+    jobs_col,
+    supabase_client,
+    bucket: str,
+    triposr_dir: str,
+    chunk_size: int,
+    lease_seconds: int,
+    hf_token: str,
+) -> tuple[dict, dict[str, str]]:
+    job_oid = job["_id"]
+    source_key = (job.get("assets") or {}).get("sourceKey")
+    if not source_key:
+        raise ValueError(f"Job {job_id} is missing assets.sourceKey")
+
+    print(f"[{job_id}] Downloading source image: {source_key}")
+    source_bytes = supabase_client.storage.from_(bucket).download(source_key)
+
+    print(f"[{job_id}] Preprocessing...")
+    prep_dir = os.path.join(work_dir, "prep")
+    prep = preprocess_image(source_bytes, prep_dir)
+
+    cutout_key = f"jobs/{job_id}/cutout/cutout.png"
+    _upload_file(supabase_client, bucket, cutout_key, prep.cutout_path, "image/png")
+
+    now = _now_utc()
+    jobs_col.update_one(
+        {"_id": job_oid},
+        {
+            "$set": {
+                "status": "RECONSTRUCTING",
+                "assets.cutoutKey": cutout_key,
+                "warnings": prep.warnings,
+                "workerLease.expiresAt": now + timedelta(seconds=lease_seconds),
+                "updatedAt": now,
+            }
+        },
+    )
+
+    raw_glb_path = os.path.join(work_dir, "trellis_single.glb")
+    used_trellis = False
+    if hf_token:
+        try:
+            print(f"[{job_id}] Running trellis-community/TRELLIS (single image)...")
+            reconstruct_trellis_single(prep.cutout_path, raw_glb_path, hf_token)
+            used_trellis = True
+        except Exception as trellis_err:
+            print(f"[{job_id}] TRELLIS failed ({trellis_err}); falling back to local TripoSR...")
+
+    if used_trellis:
+        now = _now_utc()
+        jobs_col.update_one(
+            {"_id": job_oid},
+            {"$set": {"status": "EXPORTING", "workerLease.expiresAt": now + timedelta(seconds=lease_seconds), "updatedAt": now}},
+        )
+        mesh_report = validate_mesh(raw_glb_path)
+        exported = export_assets_from_glb(raw_glb_path, os.path.join(work_dir, "exports"))
+        return mesh_report, exported
+
+    print(f"[{job_id}] Running local TripoSR fallback...")
+    recon_dir = os.path.join(work_dir, "recon")
+    obj_path, texture_path = reconstruct_obj(
+        prep.prepped_path,
+        recon_dir,
+        triposr_dir=triposr_dir,
+        chunk_size=chunk_size,
+    )
+
+    now = _now_utc()
+    jobs_col.update_one(
+        {"_id": job_oid},
+        {"$set": {"status": "EXPORTING", "workerLease.expiresAt": now + timedelta(seconds=lease_seconds), "updatedAt": now}},
+    )
+    mesh_report = validate_mesh(obj_path)
+    exported = export_assets(obj_path, texture_path, os.path.join(work_dir, "exports"))
+    return mesh_report, exported
+
+
+def _process_multi_image(
+    job: dict,
+    job_id: str,
+    work_dir: str,
+    jobs_col,
+    supabase_client,
+    bucket: str,
+    lease_seconds: int,
+    hf_token: str,
+) -> tuple[dict, dict[str, str]]:
+    if not hf_token:
+        raise RuntimeError("HF_TOKEN is required for multi_image TRELLIS generation.")
+
+    job_oid = job["_id"]
+    source_keys = (job.get("assets") or {}).get("sourceKeys") or []
+    if len(source_keys) < 2:
+        raise ValueError(f"Job {job_id} requires at least 2 sourceKeys for multi_image")
+
+    local_images: list[str] = []
+    img_dir = os.path.join(work_dir, "multi_inputs")
+    os.makedirs(img_dir, exist_ok=True)
+    for idx, key in enumerate(source_keys):
+        print(f"[{job_id}] Downloading view {idx + 1}: {key}")
+        raw_bytes = supabase_client.storage.from_(bucket).download(key)
+        ext = ".png" if key.lower().endswith(".png") else ".jpg"
+        local_path = os.path.join(img_dir, f"view_{idx}{ext}")
+        with open(local_path, "wb") as f:
+            f.write(raw_bytes)
+        local_images.append(local_path)
+
+    now = _now_utc()
+    jobs_col.update_one(
+        {"_id": job_oid},
+        {"$set": {"status": "RECONSTRUCTING", "workerLease.expiresAt": now + timedelta(seconds=lease_seconds), "updatedAt": now}},
+    )
+
+    print(f"[{job_id}] Running trellis-community/TRELLIS (multi-image: {len(local_images)} views)...")
+    raw_glb_path = os.path.join(work_dir, "trellis_multi.glb")
+    reconstruct_trellis_multi(local_images, raw_glb_path, hf_token)
+
+    now = _now_utc()
+    jobs_col.update_one(
+        {"_id": job_oid},
+        {"$set": {"status": "EXPORTING", "workerLease.expiresAt": now + timedelta(seconds=lease_seconds), "updatedAt": now}},
+    )
+    mesh_report = validate_mesh(raw_glb_path)
+    exported = export_assets_from_glb(raw_glb_path, os.path.join(work_dir, "exports"))
+    return mesh_report, exported
+
+
+def _process_text_to_3d(
+    job: dict,
+    job_id: str,
+    work_dir: str,
+    jobs_col,
+    lease_seconds: int,
+    nvidia_api_key: str,
+) -> tuple[dict, dict[str, str]]:
+    if not nvidia_api_key:
+        raise RuntimeError("NVIDIA_API_KEY is required for text_to_3d generation.")
+
+    job_oid = job["_id"]
+    prompt = (job.get("prompt") or "").strip()
+    if not prompt:
+        raise ValueError(f"Job {job_id} is missing prompt for text_to_3d")
+
+    now = _now_utc()
+    jobs_col.update_one(
+        {"_id": job_oid},
+        {"$set": {"status": "RECONSTRUCTING", "workerLease.expiresAt": now + timedelta(seconds=lease_seconds), "updatedAt": now}},
+    )
+
+    print(f"[{job_id}] Running NVIDIA NIM microsoft/trellis for prompt: '{prompt[:77]}'")
+    raw_glb_path = os.path.join(work_dir, "nvidia_text3d.glb")
+    reconstruct_nvidia_text(prompt, raw_glb_path, nvidia_api_key)
+
+    now = _now_utc()
+    jobs_col.update_one(
+        {"_id": job_oid},
+        {"$set": {"status": "EXPORTING", "workerLease.expiresAt": now + timedelta(seconds=lease_seconds), "updatedAt": now}},
+    )
+    mesh_report = validate_mesh(raw_glb_path)
+    exported = export_assets_from_glb(raw_glb_path, os.path.join(work_dir, "exports"))
+    return mesh_report, exported
+
+
 def _process_job(
     job: dict,
     jobs_col,
@@ -112,12 +283,12 @@ def _process_job(
     triposr_dir: str,
     chunk_size: int,
     lease_seconds: int,
+    hf_token: str,
+    nvidia_api_key: str,
 ) -> None:
     job_oid = job["_id"]
     job_id = str(job_oid)
-    source_key = (job.get("assets") or {}).get("sourceKey")
-    if not source_key:
-        raise ValueError(f"Job {job_id} is missing assets.sourceKey")
+    mode = job.get("mode", "single_image")
 
     work_dir = tempfile.mkdtemp(prefix=f"t2s_{job_id}_")
     heartbeat_stop, heartbeat_thread = _start_lease_heartbeat(
@@ -127,58 +298,20 @@ def _process_job(
         lease_seconds,
     )
     try:
-        print(f"[{job_id}] Downloading source image: {source_key}")
-        source_bytes = supabase_client.storage.from_(bucket).download(source_key)
-
-        # 1. Preprocess & upload cutout immediately
-        print(f"[{job_id}] Preprocessing...")
-        prep_dir = os.path.join(work_dir, "prep")
-        prep = preprocess_image(source_bytes, prep_dir)
-
-        cutout_key = f"jobs/{job_id}/cutout/cutout.png"
-        _upload_file(supabase_client, bucket, cutout_key, prep.cutout_path, "image/png")
-
-        now = _now_utc()
-        jobs_col.update_one(
-            {"_id": job_oid},
-            {
-                "$set": {
-                    "status": "RECONSTRUCTING",
-                    "assets.cutoutKey": cutout_key,
-                    "warnings": prep.warnings,
-                    "workerLease.expiresAt": now + timedelta(seconds=lease_seconds),
-                    "updatedAt": now,
-                }
-            },
-        )
-
-        # 2. Reconstruct 3D mesh with TripoSR
-        print(f"[{job_id}] Running TripoSR reconstruction...")
-        recon_dir = os.path.join(work_dir, "recon")
-        obj_path, texture_path = reconstruct_obj(
-            prep.prepped_path,
-            recon_dir,
-            triposr_dir=triposr_dir,
-            chunk_size=chunk_size,
-        )
-
-        now = _now_utc()
-        jobs_col.update_one(
-            {"_id": job_oid},
-            {
-                "$set": {
-                    "status": "EXPORTING",
-                    "workerLease.expiresAt": now + timedelta(seconds=lease_seconds),
-                    "updatedAt": now,
-                }
-            },
-        )
-
-        # 3. Validate mesh & export GLB, OBJ ZIP, STL
-        print(f"[{job_id}] Validating and exporting assets...")
-        mesh_report = validate_mesh(obj_path)
-        export_dir = os.path.join(work_dir, "exports")
-        exported = export_assets(obj_path, texture_path, export_dir)
+        if mode == "single_image":
+            mesh_report, exported = _process_single_image(
+                job, job_id, work_dir, jobs_col, supabase_client, bucket, triposr_dir, chunk_size, lease_seconds, hf_token
+            )
+        elif mode == "multi_image":
+            mesh_report, exported = _process_multi_image(
+                job, job_id, work_dir, jobs_col, supabase_client, bucket, lease_seconds, hf_token
+            )
+        elif mode == "text_to_3d":
+            mesh_report, exported = _process_text_to_3d(
+                job, job_id, work_dir, jobs_col, lease_seconds, nvidia_api_key
+            )
+        else:
+            raise ValueError(f"Unsupported job mode: {mode}")
 
         glb_key = f"jobs/{job_id}/exports/mesh.glb"
         obj_zip_key = f"jobs/{job_id}/exports/mesh_obj.zip"
@@ -204,7 +337,7 @@ def _process_job(
                 }
             },
         )
-        print(f"[{job_id}] READY! Report: {mesh_report}")
+        print(f"[{job_id}] READY ({mode})! Report: {mesh_report}")
 
     except Exception as exc:
         print(f"[{job_id}] FAILED: {exc}")
@@ -235,6 +368,8 @@ def main() -> None:
     triposr_dir = os.getenv("TRIPOSR_DIR", "/content/TripoSR").strip()
     chunk_size = int(os.getenv("TRIPOSR_CHUNK_SIZE", "4096"))
     lease_seconds = int(os.getenv("WORKER_LEASE_SECONDS", "300"))
+    hf_token = (os.getenv("HF_TOKEN") or "").strip()
+    nvidia_api_key = (os.getenv("NVIDIA_API_KEY") or "").strip()
 
     mongo = MongoClient(mongodb_uri)
     db = mongo.get_default_database(default="transform2shape")
@@ -242,7 +377,10 @@ def main() -> None:
 
     supabase_client = create_client(supabase_url, supabase_key)
 
-    print(f"Worker {worker_id} started. Polling MongoDB '{db.name}.jobs' every {poll_seconds}s...")
+    print(
+        f"Worker {worker_id} started. Polling '{db.name}.jobs' every {poll_seconds}s "
+        f"(TRELLIS={'ON' if hf_token else 'OFF'}, NVIDIA={'ON' if nvidia_api_key else 'OFF'})..."
+    )
     while True:
         try:
             job = _claim_next_job(jobs_col, worker_id, lease_seconds)
@@ -255,6 +393,8 @@ def main() -> None:
                     triposr_dir,
                     chunk_size,
                     lease_seconds,
+                    hf_token,
+                    nvidia_api_key,
                 )
             else:
                 time.sleep(poll_seconds)

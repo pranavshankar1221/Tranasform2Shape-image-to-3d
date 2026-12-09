@@ -1,5 +1,6 @@
 import math
 import os
+import shutil
 import zipfile
 import trimesh
 from PIL import Image, ImageEnhance, ImageFilter
@@ -8,13 +9,14 @@ from PIL import Image, ImageEnhance, ImageFilter
 _UPRIGHT_TRANSFORM = trimesh.transformations.rotation_matrix(math.pi / 2.0, [0.0, 0.0, 1.0])
 
 
-def _repair_mesh_copy(obj_path: str) -> tuple[trimesh.Trimesh, dict[str, bool | int]]:
+def _repair_mesh_copy(mesh_path: str, apply_upright: bool = False) -> tuple[trimesh.Trimesh, dict[str, bool | int]]:
     """Run non-destructive mesh repair on a separate copy for 3D printing STL export."""
-    repaired = trimesh.load(obj_path, force="mesh")
+    repaired = trimesh.load(mesh_path, force="mesh")
+    if apply_upright:
+        repaired.apply_transform(_UPRIGHT_TRANSFORM)
     before_watertight = bool(repaired.is_watertight)
     before_components = int(repaired.body_count)
 
-    # Keep only the largest connected component
     components = repaired.split(only_watertight=False)
     if len(components) > 1:
         repaired = max(components, key=lambda part: len(part.faces))
@@ -44,7 +46,7 @@ def export_assets(
     texture_path: str | None,
     export_dir: str,
 ) -> dict[str, str]:
-    """Export binary GLB, OBJ+MTL+texture ZIP, raw STL, and repaired STL."""
+    """Export binary GLB, OBJ+MTL+texture ZIP, raw STL, and repaired STL from TripoSR OBJ."""
     os.makedirs(export_dir, exist_ok=True)
     obj_dir = os.path.dirname(obj_path)
 
@@ -92,8 +94,44 @@ def export_assets(
     stl_mesh.export(stl_path)
 
     # 4. Export automatically repaired STL from a separate copy (leaving GLB untouched)
-    repaired_mesh, _ = _repair_mesh_copy(obj_path)
-    repaired_mesh.apply_transform(_UPRIGHT_TRANSFORM)
+    repaired_mesh, _ = _repair_mesh_copy(obj_path, apply_upright=True)
+    repaired_mesh.export(repaired_stl_path)
+
+    return {
+        "glb_path": glb_path,
+        "obj_zip_path": obj_zip_path,
+        "stl_path": stl_path,
+        "repaired_stl_path": repaired_stl_path,
+    }
+
+
+def export_assets_from_glb(source_glb_path: str, export_dir: str) -> dict[str, str]:
+    """Keep TRELLIS / NVIDIA textured GLB intact and generate OBJ ZIP, STL, and repaired STL."""
+    os.makedirs(export_dir, exist_ok=True)
+
+    glb_path = os.path.join(export_dir, "mesh.glb")
+    obj_zip_path = os.path.join(export_dir, "mesh_obj.zip")
+    stl_path = os.path.join(export_dir, "mesh.stl")
+    repaired_stl_path = os.path.join(export_dir, "repaired.stl")
+
+    shutil.copyfile(source_glb_path, glb_path)
+    with open(glb_path, "rb") as f:
+        if f.read(4) != b"glTF":
+            raise RuntimeError("Source GLB missing binary glTF header")
+
+    mesh = trimesh.load(source_glb_path, force="mesh")
+    obj_temp_dir = os.path.join(export_dir, "_obj_tmp")
+    os.makedirs(obj_temp_dir, exist_ok=True)
+    obj_temp_path = os.path.join(obj_temp_dir, "mesh.obj")
+    mesh.export(obj_temp_path)
+
+    with zipfile.ZipFile(obj_zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for fname in os.listdir(obj_temp_dir):
+            zf.write(os.path.join(obj_temp_dir, fname), arcname=fname)
+
+    mesh.export(stl_path)
+
+    repaired_mesh, _ = _repair_mesh_copy(source_glb_path, apply_upright=False)
     repaired_mesh.export(repaired_stl_path)
 
     return {

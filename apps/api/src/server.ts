@@ -16,6 +16,7 @@ app.use(express.json({ limit: '1mb' }));
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 app.use('/api/jobs', jobsRouter);
 const errors: ErrorRequestHandler = (error, _req, res, _next) => {
+  console.error('[API ERROR]', error);
   const status = error instanceof multer.MulterError ? 400 : 500;
   res.status(status).json({ error: status === 500 ? 'The request could not be completed.' : error.message });
 };
