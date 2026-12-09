@@ -165,14 +165,14 @@ export default function UploadWorkspace({
               onClick={() => onEngineChange('draft')}
             >
               <Sparkles size={13} />
-              <span>Draft · T4</span>
+              <span>TRELLIS · Kaggle/T4</span>
             </button>
             <button
               type="button"
               className={`upload-tab-btn ${engine === 'studio' ? 'is-active' : ''}`}
               onClick={() => onEngineChange('studio')}
             >
-              <span>Studio · Tripo</span>
+              <span>Studio · Tripo API</span>
             </button>
           </div>
         </div>
@@ -264,7 +264,9 @@ export default function UploadWorkspace({
               <div className="ws-card">
                 <div className="ws-kv-row" style={{ flexWrap: 'wrap', gap: 8 }}>
                   <h2 className="ws-card-title">Describe your 3D model</h2>
-                  <span className="t2s-pill-accent">Tripo v3.5 PBR</span>
+                  <span className="t2s-pill-accent">
+                    {engine === 'studio' ? 'Tripo v3.5 API' : 'NVIDIA NIM · TRELLIS'}
+                  </span>
                 </div>
                 <textarea
                   className="ws-textarea"
@@ -275,7 +277,7 @@ export default function UploadWorkspace({
                 />
                 <div className="ws-kv-row ws-kv-row-sm">
                   <span className="ws-kv-label">
-                    Be specific about silhouette, materials, and surface details.
+                    Be concise (first 77 chars carry full weight in TRELLIS NIM).
                   </span>
                   <span className="ws-kv-val">{prompt.length} / 1000</span>
                 </div>

@@ -100,8 +100,8 @@ export default function SettingsWorkspace({
                   value={engine}
                   onChange={(e) => onEngineChange(e.target.value as GenerationEngineChoice)}
                 >
-                  <option value="draft">Local TripoSR T4</option>
-                  <option value="studio">Tripo v3.5 Studio</option>
+                  <option value="draft">Microsoft TRELLIS · Kaggle / T4</option>
+                  <option value="studio">Tripo v3.5 Studio API</option>
                 </select>
               </div>
 

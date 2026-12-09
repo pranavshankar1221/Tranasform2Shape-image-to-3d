@@ -18,10 +18,14 @@ type TripoTask = {
   };
 };
 
+export function isTripoConfigured(): boolean {
+  const value = process.env.TRIPO_API_KEY?.trim() ?? '';
+  return Boolean(value) && !value.startsWith('tsk_xxxx') && !value.includes('<');
+}
+
 function token(): string {
-  const value = process.env.TRIPO_API_KEY?.trim();
-  if (!value) throw new Error('Tripo is not configured. Set TRIPO_API_KEY.');
-  return value;
+  if (!isTripoConfigured()) throw new Error('Tripo is not configured. Set TRIPO_API_KEY.');
+  return process.env.TRIPO_API_KEY!.trim();
 }
 
 function headers(): HeadersInit {
@@ -156,7 +160,8 @@ export async function startTripoGeneration(jobId: string): Promise<void> {
   if (job) await generateClaimedJob(jobId);
 }
 
-export function scheduleColabFallback(jobId: string, sourceKey: string): void {
+export function scheduleColabFallback(jobId: string, _sourceKey?: string): void {
+  if (!isTripoConfigured()) return;
   const delay = Number(process.env.COLAB_FALLBACK_TIMEOUT_MS ?? 15_000);
   const timer = setTimeout(() => {
     void (async () => {

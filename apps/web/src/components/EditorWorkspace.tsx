@@ -74,7 +74,7 @@ export default function EditorWorkspace({
   const activeModeObj = DISPLAY_MODES.find((m) => m.id === displayMode)!;
   const activeCameraObj = CAMERA_VIEWS.find((c) => c.id === cameraView)!;
   const activeEnvObj = ENVIRONMENTS.find((e) => e.id === environment)!;
-  const engineLabel = engine === 'tripo_api_v3' ? 'Tripo v3.5 API' : 'Local TripoSR T4';
+  const engineLabel = engine === 'tripo_api_v3' ? 'Tripo v3.5 API' : 'TRELLIS · Kaggle/T4';
 
   const cycleView = () => {
     const idx = CAMERA_VIEWS.findIndex((c) => c.id === cameraView);

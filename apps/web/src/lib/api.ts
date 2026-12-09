@@ -68,11 +68,13 @@ export async function createJob(
 
 export async function createTextJob(
   prompt: string,
-  stylePreset?: string
+  stylePreset?: string,
+  engine: JobEngine = 'triposr_colab'
 ): Promise<{ jobId: string; status: JobStatus }> {
   const form = new FormData();
   form.append('mode', 'text_to_3d');
   form.append('prompt', prompt);
+  form.append('engine', engine);
   if (stylePreset) form.append('stylePreset', stylePreset);
   const response = await fetch(`${API_URL}/api/jobs`, {
     method: 'POST',
@@ -84,10 +86,12 @@ export async function createTextJob(
 }
 
 export async function createMultiImageJob(
-  images: { file: File; view: MultiImageView }[]
+  images: { file: File; view: MultiImageView }[],
+  engine: JobEngine = 'triposr_colab'
 ): Promise<{ jobId: string; status: JobStatus }> {
   const form = new FormData();
   form.append('mode', 'multi_image');
+  form.append('engine', engine);
   form.append('views', JSON.stringify(images.map((image) => image.view)));
   for (const image of images) form.append('images', image.file);
   const response = await fetch(`${API_URL}/api/jobs`, {
