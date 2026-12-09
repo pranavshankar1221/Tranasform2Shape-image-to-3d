@@ -404,12 +404,13 @@ export default function App() {
     setError('');
 
     try {
+      const requestedEngine = engine === 'studio' ? 'tripo_api_v3' : 'triposr_colab';
       const created =
         inputMode === 'text'
-          ? await createTextJob(prompt.trim(), stylePreset || undefined)
+          ? await createTextJob(prompt.trim(), stylePreset || undefined, requestedEngine)
           : inputMode === 'multi'
-            ? await createMultiImageJob(multiPayload)
-            : await createJob(file!, engine === 'studio' ? 'tripo_api_v3' : 'triposr_colab');
+            ? await createMultiImageJob(multiPayload, requestedEngine)
+            : await createJob(file!, requestedEngine);
 
       setUploadProgress(100);
       if (inputMode === 'multi') setFile(multiSlots.front ?? multiPayload[0]?.file);

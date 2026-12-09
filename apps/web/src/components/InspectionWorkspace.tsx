@@ -55,7 +55,7 @@ export default function InspectionWorkspace({
       : [];
 
   const engineLabel =
-    job?.engine === 'tripo_api_v3' ? 'Tripo v3.5 API' : 'Local TripoSR T4';
+    job?.engine === 'tripo_api_v3' ? 'Tripo v3.5 API' : 'TRELLIS · Kaggle/T4';
 
   return (
     <>

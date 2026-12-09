@@ -4,7 +4,7 @@ import multer from 'multer';
 import { Job } from '../models/Job.js';
 import { recognizeObject, summarizeMeshReadiness, type Recognition } from '../services/aiAssistant.js';
 import { removeAsset, signedAssetUrl, uploadSource, downloadAsset } from '../services/storage.js';
-import { startTripoGeneration, scheduleColabFallback } from '../services/tripoApi.js';
+import { isTripoConfigured, startTripoGeneration, scheduleColabFallback } from '../services/tripoApi.js';
 import { scaleStlToDimensions } from '../services/stlScale.js';
 import { uploadStlToOctoPrint } from '../services/octoprint.js';
 import { requireFirebaseAuth, type AuthenticatedRequest } from '../middleware/firebaseAuth.js';
@@ -105,7 +105,14 @@ jobsRouter.post('/', upload.any(), async (req: AuthenticatedRequest, res, next) 
         res.status(400).json({ error: 'An uploaded file is not a valid JPG or PNG image.' }); return;
       }
     }
-    const engine = mode === 'single_image' && req.body.engine !== 'tripo_api_v3' ? 'triposr_colab' : 'tripo_api_v3';
+    const tripoReady = isTripoConfigured();
+    const requestedEngine = typeof req.body.engine === 'string' ? req.body.engine : '';
+    const engine =
+      tripoReady &&
+      (requestedEngine === 'tripo_api_v3' ||
+        (mode !== 'single_image' && requestedEngine !== 'triposr_colab'))
+        ? 'tripo_api_v3'
+        : 'triposr_colab';
     const job = new Job({ userId: req.userId, mode, engine, status: 'QUEUED', assets: {}, ...(mode === 'text_to_3d' ? { prompt } : {}), ...(mode === 'multi_image' ? { multiImageViews: views } : {}) });
     const sourceKeys: string[] = [];
     for (const file of files) {

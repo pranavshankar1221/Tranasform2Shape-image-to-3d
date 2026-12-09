@@ -244,12 +244,12 @@ export default function GenerationWorkspace({
                   value={engine}
                   onChange={(e) => onEngineChange(e.target.value as GenerationEngineChoice)}
                 >
-                  <option value="draft">Local TripoSR T4 · Draft</option>
-                  <option value="studio">Tripo v3.5 · Studio</option>
+                  <option value="draft">Microsoft TRELLIS · Kaggle / T4</option>
+                  <option value="studio">Tripo v3.5 · Studio API</option>
                 </select>
               </div>
               <p style={{ margin: 0, fontSize: 12, lineHeight: '17px', color: 'var(--color-muted)' }}>
-                Tripo is available under engine preferences.
+                Runs via Microsoft TRELLIS (with TripoSR T4 &amp; Tripo v3.5 fallback).
               </p>
             </section>
 
