@@ -1,45 +1,182 @@
-# Transform2Shape (CS-02)
+<div align="center">
+  <img src="apps/web/public/transform2shape-logo.svg" width="92" height="92" alt="Transform2Shape Logo" />
+  <h1>Transform2Shape</h1>
+  <p><strong>Turn a product photo, multi-angle set, or text prompt into an editable, 3D-printable asset.</strong></p>
 
-> Turn a product photo into an editable 3D asset. Inspect it from every angle before you export.
+  <p>
+    <img src="https://img.shields.io/badge/Frontend-React%20%2B%20Three.js-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React + Three.js" />
+    <img src="https://img.shields.io/badge/Backend-Node.js%20%2B%20Express-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js + Express" />
+    <img src="https://img.shields.io/badge/Database-MongoDB%20Atlas-47A248?style=flat-square&logo=mongodb&logoColor=white" alt="MongoDB Atlas" />
+    <img src="https://img.shields.io/badge/Storage-Supabase-3ECF8E?style=flat-square&logo=supabase&logoColor=white" alt="Supabase" />
+    <img src="https://img.shields.io/badge/GPU%20Worker-Python%20%2B%20PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch GPU Worker" />
+  </p>
 
-Transform2Shape turns product photos into editable 3D assets. The project is split between the React product experience and API (`apps/`) and the reconstruction worker (`workers/reconstruction/`).
+  <img src="docs/pipeline.svg" alt="Transform2Shape 4-Stage Pipeline" width="100%" />
+</div>
 
-## Run the web and API
+---
 
-Requirements: Node.js 18+, a MongoDB database, and a Supabase project with a **private** bucket named `transform2shape-assets` (or set another bucket name in the API environment).
+## Overview
 
-1. Copy `apps/api/.env.example` to `apps/api/.env` and set `MONGODB_URI`, `SUPABASE_URL`, the server-only `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, and `TRIPO_API_KEY`. The API loads `apps/api/.env` first and then fills missing values from the repository root `.env`. Gemini powers object recognition and mesh advice (`GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`); Tripo powers Studio generation and the queued-job fallback.
-2. In one terminal:
+**Transform2Shape (CS-02)** is a full-stack AI 3D reconstruction platform. Users can upload a single JPG/PNG photo, upload 2–4 multi-view angles, or enter a text prompt, inspect the resulting textured 3D model in an interactive Three.js studio, and export production-ready **GLB**, **OBJ+MTL (ZIP)**, **STL**, or **automatically repaired watertight STL** files—with direct **OctoPrint** 3D-printer upload support.
 
-   ```bash
-   cd apps/api
-   npm install
-   npm run dev
-   ```
+### Key Capabilities
 
-3. In another terminal:
+| Feature | Implementation |
+| :--- | :--- |
+| **Hybrid 3D Engines** | **TRELLIS** (single & multi-image), **NVIDIA NIM `microsoft/trellis`** (text-to-3D + FLUX fallback), **Local TripoSR** on Colab/Kaggle T4 GPU (unlimited free draft fallback), and **Tripo v3 API** auto-fallback |
+| **CV Preprocessing & QA** | EXIF orientation fix, `rembg` (`u2net`) background removal, ~15% square cutout padding, and OpenCV checks (blur, border cropping, mask area) |
+| **AI Object Recognition** | **Gemini Vision** identifies the object, suggests photo tips, estimates real-world dimensions (`L × W × H` in mm), and translates mesh diagnostics |
+| **Interactive 3D Studio** | Three.js `OrbitControls` with `RoomEnvironment` PBR lighting, **Material / Solid / Clay / Wireframe** modes, camera presets, and lighting exposure controls |
+| **Mesh Repair & 3D Printing** | `trimesh` validation (`triangles`, `components`, `isWatertight`), non-destructive STL repair (`fill_holes`, `fix_winding`, `fix_normals`, largest component), mm scaling, and **OctoPrint** integration |
+| **Auth & Cloud Storage** | Firebase Authentication (`userId` job isolation), MongoDB Atlas job queue with atomic worker leases, and private Supabase Storage signed URLs |
 
-   ```bash
-   cd apps/web
-   npm install
-   npm run dev
-   ```
-
-The API listens on port 4000 by default; the web app uses `http://localhost:4000`. Override the frontend URL with `VITE_API_URL` in `apps/web/.env`. The API accepts a multipart JPG or PNG image in the `image` field at `POST /api/jobs`. Draft jobs are claimed by Colab; Studio jobs start Tripo v3.5 immediately. Gemini recognition is returned as `recognition` in the `202` response. Poll `GET /api/jobs/:id` for job state, warnings, mesh metrics, a plain-English readiness summary, and expiring signed asset URLs. Draft jobs still `QUEUED` and unclaimed after 15 seconds are atomically switched to Tripo. If Gemini is unavailable, generation continues and the API supplies a fallback mesh summary. `GET /health` is a basic process health check.
-
-The Upload screen supports single-image Draft/Studio generation, text prompts, and 2–4 labeled image angles. The Three.js viewer includes a PBR-friendly room environment, ACES tone mapping, Clay and wireframe views, camera presets, and adjustable lighting. My Projects keeps the most recent job IDs in the current browser; it is not a cross-device account library.
-
-The Inspect workspace offers GLB, OBJ ZIP, base STL, and (when provided by the worker) repaired STL exports. STL coordinates are scaled to the edited length, width, and height in millimeters; STL itself does not encode units. Current Tripo Studio/text/multi-image generation returns GLB only, so STL and OctoPrint actions are available for worker jobs that have an STL asset.
-
-To send a worker STL to OctoPrint, choose **Send to OctoPrint** from Inspect and enter the printer's base URL and API key. The API uploads a repaired STL when available, otherwise the base STL, through OctoPrint's `/api/files/local` endpoint. The request never selects or starts a print, the key is not stored, and for safety the API only connects to private network addresses. The OctoPrint server must be reachable from the machine running the API. Use a test printer or non-production API key when first connecting.
-
-The landing page includes a procedural 3D shoe preview when the optional `/fixtures/sample.glb` fixture is not present.
+---
 
 ## Architecture
 
-- **Web (`apps/web`)**: React, TypeScript, Vite, Tailwind CSS, Three.js (`GLTFLoader`, `OrbitControls`).
-- **API (`apps/api`)**: Node.js, Express, TypeScript, Mongoose, Supabase private object storage.
-- **Reconstruction (`workers/reconstruction`)**: Member B's Python worker and 3D processing pipeline.
-- **Shared contract (`contracts/job.schema.json`)**: job states, engine/mode values, assets, diagnostics, and worker lease.
+```mermaid
+flowchart LR
+    subgraph Client ["React Web App (Vercel · Vite + Three.js)"]
+        UI[Upload / Multi-View / Text UI]
+        Viewer[Three.js PBR Inspector<br/>Material · Clay · Wireframe]
+    end
 
-The shared API contract currently defines `triposr_colab` and `tripo_api_v3`. Core upload/generation/inspection, recognition, diagnostics, exports, viewer controls, fallback routing, text/multi-image generation, project history, settings, and OctoPrint STL upload are implemented. See `PLAN.md` for remaining cross-device, hardware, and demo verification tasks.
+    subgraph Backend ["Node.js + Express API (Render)"]
+        API[REST API<br/>/api/jobs + Firebase Auth]
+        AI[Gemini Vision Assistant<br/>Object + Size Estimation]
+        Fallback[Auto-Fallback Watcher<br/>Tripo v3 API]
+    end
+
+    subgraph Data ["Managed Cloud Services"]
+        DB[(MongoDB Atlas<br/>Jobs + Worker Leases)]
+        Store[(Supabase Storage<br/>Private Signed Assets)]
+    end
+
+    subgraph Worker ["GPU Worker (Colab / Kaggle T4)"]
+        CV[CV Pipeline<br/>Pillow + OpenCV + rembg]
+        Gen[3D Engines<br/>TRELLIS · TripoSR · NVIDIA NIM]
+        Mesh[Trimesh QA & Repair<br/>GLB / OBJ ZIP / STL / Repaired STL]
+    end
+
+    UI -->|1. Upload / Prompt| API
+    API -->|2. Store Source| Store
+    API -->|3. Identify + Est. Size| AI
+    API -->|4. Queue Job| DB
+
+    Worker -->|5a. Atomic Claim + Lease| DB
+    Store -->|6a. Download Input| CV
+    CV --> Gen --> Mesh
+    Mesh -->|7a. Upload Outputs| Store
+    Mesh -->|8a. Mark READY| DB
+
+    Fallback -.->|5b. If Unclaimed >15s| DB
+    Fallback -.->|6b. Generate & Store| Store
+
+    UI -->|9. Poll Status & Signed URLs| API
+    Store -->|10. Stream GLB / STL| Viewer
+```
+
+---
+
+## Repository Structure
+
+```text
+Tranasform2Shape-image-to-3d/
+├── .github/workflows/
+│   ├── ci.yml                     # Automated builds for web, api, and worker syntax checks
+│   └── deploy.yml                 # Automated Vercel (web) + Render (api) deployment
+├── apps/
+│   ├── web/                       # React + Vite + TypeScript + Three.js frontend
+│   └── api/                       # Express + Mongoose + Supabase + Gemini + Tripo backend
+├── workers/
+│   └── reconstruction/            # Python GPU worker (TRELLIS, TripoSR, NVIDIA NIM, Trimesh)
+│       ├── colab_worker.ipynb     # Ready-to-run Colab & Kaggle T4 notebook
+│       ├── worker.py              # MongoDB polling loop + 30s lease heartbeat
+│       ├── requirements.txt       # Python dependencies
+│       └── pipeline/              # preprocess.py, reconstruct.py, validate.py, export.py
+├── contracts/
+│   └── job.schema.json            # Shared MongoDB job contract
+├── benchmarks/
+│   ├── manifest.csv               # Test object manifest
+│   └── results.csv                # Latency & quality benchmark log
+└── docs/
+    └── pipeline.svg               # README pipeline diagram
+```
+
+---
+
+## Local Development
+
+### Prerequisites
+- **Node.js 20+**
+- **MongoDB Atlas** cluster (allow `0.0.0.0/0` in Network Access if connecting from Colab/Kaggle)
+- **Supabase** project with a private Storage bucket
+- **Firebase** project (Authentication enabled for Email/Password and Google)
+- Optional keys: `GEMINI_API_KEY`, `HF_TOKEN`, `NVIDIA_API_KEY`, `TRIPO_API_KEY`
+
+### 1. Backend (`apps/api`)
+```bash
+cd apps/api
+cp .env.example .env
+# Fill in MONGODB_URI, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_BUCKET,
+# FIREBASE_PROJECT_ID, GEMINI_API_KEY, and TRIPO_API_KEY
+npm install
+npm run dev
+```
+The API listens on `http://localhost:4000`.
+
+### 2. Frontend (`apps/web`)
+```bash
+cd apps/web
+cp .env.example .env
+# Fill in VITE_API_URL=http://localhost:4000 and your VITE_FIREBASE_* config
+npm install
+npm run dev
+```
+Open `http://localhost:5173`.
+
+### 3. GPU Worker (`workers/reconstruction/colab_worker.ipynb`)
+1. Open [colab_worker.ipynb](workers/reconstruction/colab_worker.ipynb) in **Google Colab** or **Kaggle** with a **T4 GPU** runtime.
+2. Add your secrets (`MONGODB_URI`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_BUCKET`, `HF_TOKEN`, `NVIDIA_API_KEY`).
+3. Run **Step 1 → Step 2 → Step 6** (`worker.py` polls `transform2shape.jobs` every 2 seconds).
+
+---
+
+## Production Deployment (Vercel + Render)
+
+### Frontend on Vercel (`apps/web`)
+1. Import this repository in [Vercel](https://vercel.com/).
+2. Set **Root Directory** to `apps/web`.
+3. Configure build settings:
+   - **Framework Preset:** `Vite`
+   - **Build Command:** `npm run build`
+   - **Output Directory:** `dist`
+4. Add Environment Variables:
+   - `VITE_API_URL` = `https://<your-render-api>.onrender.com`
+   - `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_MEASUREMENT_ID`
+
+### Backend on Render (`apps/api`)
+1. Create a **New Web Service** on [Render](https://render.com/) connected to this repository.
+2. Set **Root Directory** to `apps/api`.
+3. Configure build & start commands:
+   - **Build Command:** `npm install && npm run build`
+   - **Start Command:** `npm start`
+4. Add Environment Variables:
+   - `NODE_ENV=production`
+   - `PORT=4000`
+   - `WEB_ORIGIN=https://<your-vercel-app>.vercel.app`
+   - `MONGODB_URI`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_BUCKET`
+   - `FIREBASE_PROJECT_ID`, `GEMINI_API_KEY`, `TRIPO_API_KEY`, `COLAB_FALLBACK_TIMEOUT_MS=15000`
+
+### Automated GitHub Actions (`.github/workflows/`)
+- **[ci.yml](.github/workflows/ci.yml)** runs on every push/PR to `main` to verify `apps/web`, `apps/api`, and `workers/reconstruction/` build/compile cleanly.
+- **[deploy.yml](.github/workflows/deploy.yml)** automatically deploys to Vercel and triggers Render on push to `main` once you add these GitHub Repository Secrets:
+  - `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`
+  - `RENDER_DEPLOY_HOOK_URL`
+
+---
+
+<div align="center">
+  <sub>Built for the SimplyOne Hackathon (CS-02) · From pixels to possibilities.</sub>
+</div>
