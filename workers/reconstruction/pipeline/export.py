@@ -11,9 +11,14 @@ _UPRIGHT_TRANSFORM = trimesh.transformations.rotation_matrix(math.pi / 2.0, [0.0
 
 def _repair_mesh_copy(mesh_path: str, apply_upright: bool = False) -> tuple[trimesh.Trimesh, dict[str, bool | int]]:
     """Run non-destructive mesh repair on a separate copy for 3D printing STL export."""
-    repaired = trimesh.load(mesh_path, force="mesh")
+    repaired = _load_glb_as_mesh(mesh_path) if mesh_path.lower().endswith(".glb") else trimesh.load(mesh_path, force="mesh")
     if apply_upright:
         repaired.apply_transform(_UPRIGHT_TRANSFORM)
+
+    repaired.merge_vertices()
+    repaired.update_faces(repaired.nondegenerate_faces())
+    repaired.remove_unreferenced_vertices()
+
     before_watertight = bool(repaired.is_watertight)
     before_components = int(repaired.body_count)
 
@@ -23,8 +28,22 @@ def _repair_mesh_copy(mesh_path: str, apply_upright: bool = False) -> tuple[trim
 
     trimesh.repair.fix_winding(repaired)
     trimesh.repair.fix_normals(repaired)
-    trimesh.repair.fill_holes(repaired)
-    trimesh.repair.fix_normals(repaired)
+
+    # Only attempt hole filling if still non-watertight, and guard against spiky fan artifacts
+    if not repaired.is_watertight:
+        pre_fill = repaired.copy()
+        pre_max_extent = float(pre_fill.extents.max()) if len(pre_fill.vertices) else 0.0
+        trimesh.repair.fill_holes(repaired)
+        post_max_extent = float(repaired.extents.max()) if len(repaired.vertices) else 0.0
+        if (
+            len(repaired.faces) == 0
+            or (pre_max_extent > 0 and post_max_extent > pre_max_extent * 1.15)
+            or len(repaired.faces) > len(pre_fill.faces) * 1.5
+        ):
+            print("Mesh repair: fill_holes produced abnormal geometry; keeping pre-fill repaired mesh.")
+            repaired = pre_fill
+        else:
+            trimesh.repair.fix_normals(repaired)
 
     after_watertight = bool(repaired.is_watertight)
     after_components = int(repaired.body_count)
@@ -105,6 +124,16 @@ def export_assets(
     }
 
 
+def _load_glb_as_mesh(source_glb_path: str) -> trimesh.Trimesh:
+    """Load a glTF/GLB while properly baking scene node transforms into a single mesh."""
+    loaded = trimesh.load(source_glb_path, process=False)
+    if isinstance(loaded, trimesh.Scene):
+        mesh = loaded.to_geometry() if hasattr(loaded, "to_geometry") else loaded.dump(concatenate=True)
+    else:
+        mesh = loaded
+    return mesh
+
+
 def export_assets_from_glb(source_glb_path: str, export_dir: str) -> dict[str, str]:
     """Keep TRELLIS / NVIDIA textured GLB intact and generate OBJ ZIP, STL, and repaired STL."""
     os.makedirs(export_dir, exist_ok=True)
@@ -119,11 +148,11 @@ def export_assets_from_glb(source_glb_path: str, export_dir: str) -> dict[str, s
         if f.read(4) != b"glTF":
             raise RuntimeError("Source GLB missing binary glTF header")
 
-    mesh = trimesh.load(source_glb_path, force="mesh")
+    mesh = _load_glb_as_mesh(source_glb_path)
     obj_temp_dir = os.path.join(export_dir, "_obj_tmp")
     os.makedirs(obj_temp_dir, exist_ok=True)
     obj_temp_path = os.path.join(obj_temp_dir, "mesh.obj")
-    mesh.export(obj_temp_path)
+    mesh.export(obj_temp_path, include_texture=True)
 
     with zipfile.ZipFile(obj_zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for fname in os.listdir(obj_temp_dir):
