@@ -177,6 +177,3 @@ Open `http://localhost:5173`.
 
 ---
 
-<div align="center">
-  <sub>Built for the SimplyOne Hackathon (CS-02) · From pixels to possibilities.</sub>
-</div>
