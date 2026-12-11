@@ -15,9 +15,6 @@ def _repair_mesh_copy(mesh_path: str, apply_upright: bool = False) -> tuple[trim
     if apply_upright:
         repaired.apply_transform(_UPRIGHT_TRANSFORM)
 
-    repaired.merge_vertices()
-    repaired.remove_unreferenced_vertices()
-
     before_watertight = bool(repaired.is_watertight)
     before_components = int(repaired.body_count)
 
@@ -30,25 +27,24 @@ def _repair_mesh_copy(mesh_path: str, apply_upright: bool = False) -> tuple[trim
         if kept and len(kept) < len(components):
             repaired = trimesh.util.concatenate(kept)
 
-    # Only fix winding when watertight; on open meshes fix_winding can flip faces inside-out
-    if repaired.is_watertight:
-        trimesh.repair.fix_winding(repaired)
-    trimesh.repair.fix_normals(repaired)
-
-    # Only attempt hole filling if still non-watertight, and guard against spiky fan artifacts
+    # Only run merge/fill_holes/fix_normals if non-watertight, and keep pre-repair if it fails to close cleanly
     if not repaired.is_watertight:
-        pre_fill = repaired.copy()
-        pre_max_extent = float(pre_fill.extents.max()) if len(pre_fill.vertices) else 0.0
+        pre_repair = repaired.copy()
+        pre_max_extent = float(pre_repair.extents.max()) if len(pre_repair.vertices) else 0.0
+        repaired.merge_vertices()
+        repaired.remove_unreferenced_vertices()
         trimesh.repair.fill_holes(repaired)
         post_max_extent = float(repaired.extents.max()) if len(repaired.vertices) else 0.0
         if (
-            len(repaired.faces) == 0
+            not repaired.is_watertight
+            or len(repaired.faces) == 0
             or (pre_max_extent > 0 and post_max_extent > pre_max_extent * 1.15)
-            or len(repaired.faces) > len(pre_fill.faces) * 1.5
+            or len(repaired.faces) > len(pre_repair.faces) * 1.5
         ):
-            print("Mesh repair: fill_holes produced abnormal geometry; keeping pre-fill repaired mesh.")
-            repaired = pre_fill
+            print("Mesh repair: keeping original outward-facing mesh (avoiding open-mesh normal flips).")
+            repaired = pre_repair
         else:
+            trimesh.repair.fix_winding(repaired)
             trimesh.repair.fix_normals(repaired)
 
     after_watertight = bool(repaired.is_watertight)
