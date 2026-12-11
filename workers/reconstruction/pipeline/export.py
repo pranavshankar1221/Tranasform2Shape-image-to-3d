@@ -16,7 +16,6 @@ def _repair_mesh_copy(mesh_path: str, apply_upright: bool = False) -> tuple[trim
         repaired.apply_transform(_UPRIGHT_TRANSFORM)
 
     repaired.merge_vertices()
-    repaired.update_faces(repaired.nondegenerate_faces())
     repaired.remove_unreferenced_vertices()
 
     before_watertight = bool(repaired.is_watertight)
@@ -31,7 +30,9 @@ def _repair_mesh_copy(mesh_path: str, apply_upright: bool = False) -> tuple[trim
         if kept and len(kept) < len(components):
             repaired = trimesh.util.concatenate(kept)
 
-    trimesh.repair.fix_winding(repaired)
+    # Only fix winding when watertight; on open meshes fix_winding can flip faces inside-out
+    if repaired.is_watertight:
+        trimesh.repair.fix_winding(repaired)
     trimesh.repair.fix_normals(repaired)
 
     # Only attempt hole filling if still non-watertight, and guard against spiky fan artifacts
