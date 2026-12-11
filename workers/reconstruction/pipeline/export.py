@@ -22,9 +22,14 @@ def _repair_mesh_copy(mesh_path: str, apply_upright: bool = False) -> tuple[trim
     before_watertight = bool(repaired.is_watertight)
     before_components = int(repaired.body_count)
 
+    # Remove only tiny floating noise (<2% of faces), keeping all real body/part components
     components = repaired.split(only_watertight=False)
     if len(components) > 1:
-        repaired = max(components, key=lambda part: len(part.faces))
+        total_faces = sum(len(part.faces) for part in components)
+        min_faces = max(50, int(total_faces * 0.02))
+        kept = [part for part in components if len(part.faces) >= min_faces]
+        if kept and len(kept) < len(components):
+            repaired = trimesh.util.concatenate(kept)
 
     trimesh.repair.fix_winding(repaired)
     trimesh.repair.fix_normals(repaired)
@@ -128,7 +133,7 @@ def _load_glb_as_mesh(source_glb_path: str) -> trimesh.Trimesh:
     """Load a glTF/GLB while properly baking scene node transforms into a single mesh."""
     loaded = trimesh.load(source_glb_path, process=False)
     if isinstance(loaded, trimesh.Scene):
-        mesh = loaded.to_geometry() if hasattr(loaded, "to_geometry") else loaded.dump(concatenate=True)
+        mesh = loaded.dump(concatenate=True)
     else:
         mesh = loaded
     return mesh
